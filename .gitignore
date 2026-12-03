@@ -1,0 +1,41 @@
+*.iml
+.gradle/
+.kotlin/
+/local.properties
+/.idea/
+.DS_Store
+/build/
+**/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+local.properties
+
+# Keystores & Credentials (NEVER COMMIT)
+*.jks
+*.keystore
+*.p12
+*.pem
+my-upload-key.jks
+debug.keystore
+.env
+.env.*
+!.env.example
+google-services.json
+secrets/
+
+# Build Outputs
+*.apk
+*.aab
+*.apks
+*.obb
+dist/
+
+# Local Agent Scratchpads & Hardware Configs
+.agents/TOOLS.md
+.agents/*tools*
+*.local.*
+.agents/internal/
+.agents/scratch/
+**/scratch/**
+hermitcloud_identity_*.json

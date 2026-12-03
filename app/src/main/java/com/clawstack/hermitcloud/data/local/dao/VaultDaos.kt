@@ -1,0 +1,88 @@
+package com.clawstack.hermitcloud.data.local.dao
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import com.clawstack.hermitcloud.data.local.entities.AlbumEntity
+import com.clawstack.hermitcloud.data.local.entities.AssetEntity
+import com.clawstack.hermitcloud.data.local.entities.BackedUpMediaEntity
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface AssetDao {
+    @Query(
+        """
+        SELECT * FROM cached_assets
+        WHERE owner_uuid = :ownerUuid AND trashed_at IS NULL AND archived_at IS NULL
+        ORDER BY captured_at_ms DESC
+        """
+    )
+    fun observeLibraryAssets(ownerUuid: String): Flow<List<AssetEntity>>
+
+    @Query(
+        """
+        SELECT * FROM cached_assets
+        WHERE owner_uuid = :ownerUuid AND trashed_at IS NULL AND is_favorite = 1
+        ORDER BY captured_at_ms DESC
+        """
+    )
+    fun observeFavoriteAssets(ownerUuid: String): Flow<List<AssetEntity>>
+
+    @Query(
+        """
+        SELECT * FROM cached_assets
+        WHERE owner_uuid = :ownerUuid AND trashed_at IS NULL AND archived_at IS NOT NULL
+        ORDER BY captured_at_ms DESC
+        """
+    )
+    fun observeArchivedAssets(ownerUuid: String): Flow<List<AssetEntity>>
+
+    @Query(
+        """
+        SELECT * FROM cached_assets
+        WHERE owner_uuid = :ownerUuid AND trashed_at IS NOT NULL
+        ORDER BY captured_at_ms DESC
+        """
+    )
+    fun observeTrashedAssets(ownerUuid: String): Flow<List<AssetEntity>>
+
+    @Query("SELECT * FROM cached_assets WHERE owner_uuid = :ownerUuid AND id = :assetId LIMIT 1")
+    suspend fun getAssetById(ownerUuid: String, assetId: String): AssetEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(assets: List<AssetEntity>)
+
+    @Query("DELETE FROM cached_assets WHERE owner_uuid = :ownerUuid AND id NOT IN (:keepIds)")
+    suspend fun pruneMissingLibraryIds(ownerUuid: String, keepIds: List<String>)
+
+    @Query("DELETE FROM cached_assets WHERE owner_uuid = :ownerUuid")
+    suspend fun deleteAllForOwner(ownerUuid: String)
+
+    @Query("DELETE FROM cached_assets WHERE owner_uuid = :ownerUuid AND id = :assetId")
+    suspend fun deleteById(ownerUuid: String, assetId: String)
+}
+
+@Dao
+interface AlbumDao {
+    @Query("SELECT * FROM cached_albums WHERE owner_uuid = :ownerUuid ORDER BY updated_at DESC")
+    fun observeAlbums(ownerUuid: String): Flow<List<AlbumEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(albums: List<AlbumEntity>)
+
+    @Query("DELETE FROM cached_albums WHERE owner_uuid = :ownerUuid")
+    suspend fun deleteAllForOwner(ownerUuid: String)
+}
+
+@Dao
+interface BackedUpMediaDao {
+    @Query("SELECT EXISTS(SELECT 1 FROM backed_up_media WHERE owner_uuid = :ownerUuid AND media_store_key = :key)")
+    suspend fun isBackedUp(ownerUuid: String, key: String): Boolean
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun markBackedUp(entry: BackedUpMediaEntity)
+
+    @Query("SELECT COUNT(*) FROM backed_up_media WHERE owner_uuid = :ownerUuid")
+    suspend fun countBackedUp(ownerUuid: String): Int
+}

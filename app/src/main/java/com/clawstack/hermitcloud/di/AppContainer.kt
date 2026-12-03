@@ -1,0 +1,92 @@
+package com.clawstack.hermitcloud.di
+
+import android.content.Context
+import com.clawstack.hermitcloud.crypto.EncryptedDeviceVault
+import com.clawstack.hermitcloud.crypto.VaultLockManager
+import com.clawstack.hermitcloud.data.local.HermitCloudDatabase
+import com.clawstack.hermitcloud.data.local.SettingsRepository
+import com.clawstack.hermitcloud.data.local.ThumbnailCacheManager
+import com.clawstack.hermitcloud.data.remote.HermitCloudApiClient
+import com.clawstack.hermitcloud.data.repository.MediaUploadManager
+import com.clawstack.hermitcloud.data.repository.VaultRepository
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+interface AppContainer {
+    val deviceVault: EncryptedDeviceVault
+    val settingsRepository: SettingsRepository
+    val vaultLockManager: VaultLockManager
+    val database: HermitCloudDatabase
+    val apiClient: HermitCloudApiClient
+    val thumbnailCache: ThumbnailCacheManager
+    val vaultRepository: VaultRepository
+    val mediaUploadManager: MediaUploadManager
+    val hasActiveSession: StateFlow<Boolean>
+    fun notifySessionChanged()
+    fun performLogoutOrWipe(panicWipe: Boolean = false)
+}
+
+class DefaultAppContainer(context: Context) : AppContainer {
+    private val appContext = context.applicationContext
+
+    override val deviceVault: EncryptedDeviceVault by lazy {
+        EncryptedDeviceVault(appContext)
+    }
+
+    override val settingsRepository: SettingsRepository by lazy {
+        SettingsRepository(appContext)
+    }
+
+    private val _hasActiveSession = MutableStateFlow(deviceVault.hasConfiguredSession())
+    override val hasActiveSession: StateFlow<Boolean> = _hasActiveSession.asStateFlow()
+
+    override val vaultLockManager: VaultLockManager by lazy {
+        VaultLockManager(deviceVault).also { mgr ->
+            mgr.registerOnLockListener { thumbnailCache.purgeVolatileMemory() }
+        }
+    }
+
+    override val database: HermitCloudDatabase by lazy {
+        HermitCloudDatabase.getInstance(appContext, deviceVault.getOrCreateDatabasePassphrase())
+    }
+
+    override val apiClient: HermitCloudApiClient by lazy {
+        HermitCloudApiClient(
+            deviceVault = deviceVault,
+            allowSelfSignedProvider = { settingsRepository.latestSnapshot.allowSelfSignedCerts },
+            onUnauthorized = {
+                deviceVault.clearSession()
+                thumbnailCache.purgeVolatileMemory()
+                _hasActiveSession.value = false
+            }
+        )
+    }
+
+    override val thumbnailCache: ThumbnailCacheManager by lazy {
+        ThumbnailCacheManager(appContext, apiClient)
+    }
+
+    override val vaultRepository: VaultRepository by lazy {
+        VaultRepository(deviceVault, database, apiClient, thumbnailCache)
+    }
+
+    override val mediaUploadManager: MediaUploadManager by lazy {
+        MediaUploadManager(appContext, deviceVault, apiClient, vaultRepository)
+    }
+
+    override fun notifySessionChanged() {
+        _hasActiveSession.value = deviceVault.hasConfiguredSession()
+    }
+
+    override fun performLogoutOrWipe(panicWipe: Boolean) {
+        thumbnailCache.wipeDiskAndMemory()
+        if (panicWipe) {
+            deviceVault.panicWipeAll()
+            appContext.deleteDatabase(HermitCloudDatabase.DB_NAME)
+        } else {
+            deviceVault.clearSession()
+        }
+        _hasActiveSession.value = false
+    }
+}

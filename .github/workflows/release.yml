@@ -1,0 +1,161 @@
+# Release Pipeline — the RELEASE-v*.md document is the single source of truth.
+#
+# Two trigger paths, one invariant:
+#   1. Tag push v*            → build, sign, publish that exact tag, body = RELEASE-<tag>.md
+#   2. Push to main with the --release vX.Y.Z.W flag in the HEAD commit message
+
+name: Release Pipeline 📦
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version_tag:
+        description: 'Release version tag (e.g. v0.0.0.1)'
+        required: true
+        default: 'v0.0.0.1'
+
+permissions:
+  contents: write
+
+env:
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+jobs:
+  release:
+    name: Build, Sign & Publish Release 🚀
+    if: |
+      startsWith(github.ref, 'refs/tags/v') ||
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.head_commit.message, '--release')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code 🛡️
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect Release Trigger & Version 🔍
+        id: detect
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.version_tag }}"
+            [[ ! "$TAG" =~ ^v ]] && TAG="v$TAG"
+            echo "tag=$TAG" >> $GITHUB_OUTPUT
+          elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            TAG="${{ github.ref_name }}"
+            echo "tag=$TAG" >> $GITHUB_OUTPUT
+          else
+            COMMIT_MSG=$(git log -1 --pretty=%B)
+            if echo "$COMMIT_MSG" | grep -iE -- '--release[ =]+v?[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?' > /dev/null; then
+              EXTRACTED_TAG=$(echo "$COMMIT_MSG" | grep -ioE -- '--release[ =]+v?[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?' | sed -E 's/--release[ =]+//i')
+              [[ ! "$EXTRACTED_TAG" =~ ^v ]] && EXTRACTED_TAG="v$EXTRACTED_TAG"
+              echo "tag=$EXTRACTED_TAG" >> $GITHUB_OUTPUT
+              if ! git rev-parse -q --verify "refs/tags/$EXTRACTED_TAG" >/dev/null; then
+                git config user.name "github-actions[bot]"
+                git config user.email "github-actions[bot]@users.noreply.github.com"
+                git tag -a "$EXTRACTED_TAG" -m "Release $EXTRACTED_TAG"
+                git push origin "$EXTRACTED_TAG"
+              fi
+            else
+              echo "skip=true" >> $GITHUB_OUTPUT
+            fi
+          fi
+
+      - name: Locate Release Notes (STRICT — exact version match) 📝
+        id: release_notes
+        if: steps.detect.outputs.tag != ''
+        run: |
+          TAG="${{ steps.detect.outputs.tag }}"
+          RELEASE_FILE="RELEASE-${TAG}.md"
+          if [ -f "$RELEASE_FILE" ]; then
+            echo "path=$RELEASE_FILE" >> $GITHUB_OUTPUT
+          else
+            echo "::error::RELEASE-${TAG}.md is missing at the release ref."
+            exit 1
+          fi
+
+      - name: ☕ Setup Java 17 (Zulu)
+        if: steps.detect.outputs.tag != ''
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: 🐘 Setup Gradle
+        if: steps.detect.outputs.tag != ''
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: 🤖 Setup Android SDK
+        if: steps.detect.outputs.tag != ''
+        run: yes | sdkmanager --licenses || true
+
+      - name: ⚙️ Ensure Gradle Executable
+        if: steps.detect.outputs.tag != ''
+        run: chmod +x gradlew
+
+      - name: 🛡️ Pre-Flight Drift & Test Gate
+        if: steps.detect.outputs.tag != ''
+        run: |
+          python3 scripts/audit_docs_drift.py
+          ./gradlew testDebugUnitTest --no-daemon
+
+      - name: 🔑 Decode Release Keystore
+        if: steps.detect.outputs.tag != ''
+        env:
+          SIGNING_KEY: ${{ secrets.ANDROID_SIGNING_KEY }}
+        run: |
+          python3 -c "import os, base64; open('my-upload-key.jks', 'wb').write(base64.b64decode(os.environ['SIGNING_KEY'].strip()))"
+
+      - name: 📦 Build & Sign Release AAB (Google Play) & APK (FOSS Sideload)
+        if: steps.detect.outputs.tag != ''
+        env:
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew bundleRelease assembleRelease --no-daemon
+
+      - name: 🧹 Clean Keystore from Runner
+        if: always() && steps.detect.outputs.tag != ''
+        run: rm -f my-upload-key.jks
+
+      - name: 🏷️ Prepare Branded Release Artifacts (hermitcloud-mobile)
+        if: steps.detect.outputs.tag != ''
+        run: |
+          TAG="${{ steps.detect.outputs.tag }}"
+          mkdir -p dist
+          AAB_SRC=$(find app/build/outputs/bundle/release -name "*.aab" | head -1)
+          APK_SRC=$(find app/build/outputs/apk/release -name "*.apk" | head -1)
+          cp "$AAB_SRC" "dist/hermitcloud-mobile-${TAG}.aab"
+          cp "$APK_SRC" "dist/hermitcloud-mobile-${TAG}.apk"
+          cp "$AAB_SRC" "dist/hermitcloud-mobile.aab"
+          cp "$APK_SRC" "dist/hermitcloud-mobile.apk"
+
+      - name: 📤 Upload Build Artifacts
+        if: steps.detect.outputs.tag != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: hermitcloud-mobile-${{ steps.detect.outputs.tag }}
+          path: |
+            dist/hermitcloud-mobile-${{ steps.detect.outputs.tag }}.aab
+            dist/hermitcloud-mobile-${{ steps.detect.outputs.tag }}.apk
+            dist/hermitcloud-mobile.aab
+            dist/hermitcloud-mobile.apk
+          retention-days: 14
+
+      - name: Publish GitHub Release 🚀
+        if: steps.detect.outputs.tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.detect.outputs.tag }}
+          name: HermitCloud Mobile ${{ steps.detect.outputs.tag }}
+          body_path: ${{ steps.release_notes.outputs.path }}
+          draft: false
+          prerelease: false
+          files: |
+            dist/hermitcloud-mobile-${{ steps.detect.outputs.tag }}.aab
+            dist/hermitcloud-mobile-${{ steps.detect.outputs.tag }}.apk
