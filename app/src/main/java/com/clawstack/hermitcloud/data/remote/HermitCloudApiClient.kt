@@ -19,7 +19,7 @@ class ApiException(
 ) : Exception(message)
 
 /**
- * Typed HTTP client targeting the HermitCloud Carapace API (`/api/*`).
+ * Typed HTTP client targeting the HermitCloud Carapace API (`/api/` endpoints).
  */
 class HermitCloudApiClient(
     private val deviceVault: EncryptedDeviceVault,
