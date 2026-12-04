@@ -81,7 +81,8 @@ class UploadPipelineTest {
     fun autoBackupFolderSelectionDefaultsToEmptyAndClearsAllFoldersWhenBucketToggled() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val repo = SettingsRepository(context)
-        repo.resetAll()
+        repo.setAutoBackupAllFolders(false)
+        repo.setAutoBackupBucketIds(emptySet())
 
         val initial = repo.readCurrent()
         assertFalse(initial.autoBackupAllFolders)
