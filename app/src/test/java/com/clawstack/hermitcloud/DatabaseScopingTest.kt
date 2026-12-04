@@ -49,7 +49,13 @@ class DatabaseScopingTest {
             )
         )
         db.backedUpMediaDao().markBackedUp(
-            BackedUpMediaEntity("img:101", ownerA, "hmacA", 1_700_000_000_000L)
+            BackedUpMediaEntity(
+                mediaStoreKey = "img:101",
+                ownerUuid = ownerA,
+                dedupHmac = "hmacA",
+                dateModifiedSec = 1_700_000_000L,
+                backedUpAtMs = 1_700_000_000_000L
+            )
         )
 
         val aLib = db.assetDao().observeLibraryAssets(ownerA).first()
@@ -67,6 +73,21 @@ class DatabaseScopingTest {
         assertEquals(listOf("alb-a"), db.albumDao().observeAlbums(ownerA).first().map { it.id })
         assertTrue(db.backedUpMediaDao().isBackedUp(ownerA, "img:101"))
         assertFalse(db.backedUpMediaDao().isBackedUp(ownerB, "img:101"))
+
+        db.uploadQueueDao().upsert(
+            com.clawstack.hermitcloud.data.local.entities.UploadQueueEntity(
+                id = "q-1",
+                ownerUuid = ownerA,
+                sourceUri = "content://media/1",
+                mediaStoreKey = "img:101",
+                sourceKind = "auto",
+                state = "pending",
+                createdAtMs = 1_700_000_000_000L,
+                updatedAtMs = 1_700_000_000_000L
+            )
+        )
+        assertEquals(1, db.uploadQueueDao().observePendingCount(ownerA).first())
+        assertEquals(0, db.uploadQueueDao().observePendingCount(ownerB).first())
 
         // Purging ownerA never touches ownerB
         db.assetDao().deleteAllForOwner(ownerA)
