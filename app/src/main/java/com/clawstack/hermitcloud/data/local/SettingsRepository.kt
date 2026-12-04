@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import com.clawstack.hermitcloud.crypto.RetractTimeout
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 
@@ -32,7 +33,9 @@ data class AppSettings(
     val retractTimeoutMs: Long = RetractTimeout.FIVE_MINUTES.millis,
     val autoBackupEnabled: Boolean = false,
     val autoBackupWifiOnly: Boolean = true,
-    val autoBackupChargingOnly: Boolean = false
+    val autoBackupChargingOnly: Boolean = false,
+    val autoBackupIncludeVideos: Boolean = true,
+    val autoBackupBucketIds: Set<String> = emptySet()
 )
 
 class SettingsRepository(private val context: Context) {
@@ -58,10 +61,38 @@ class SettingsRepository(private val context: Context) {
                 retractTimeoutMs = prefs[KEY_RETRACT_TIMEOUT_MS] ?: RetractTimeout.FIVE_MINUTES.millis,
                 autoBackupEnabled = prefs[KEY_AUTO_BACKUP_ENABLED] ?: false,
                 autoBackupWifiOnly = prefs[KEY_AUTO_BACKUP_WIFI_ONLY] ?: true,
-                autoBackupChargingOnly = prefs[KEY_AUTO_BACKUP_CHARGING] ?: false
+                autoBackupChargingOnly = prefs[KEY_AUTO_BACKUP_CHARGING] ?: false,
+                autoBackupIncludeVideos = prefs[KEY_AUTO_BACKUP_INCLUDE_VIDEOS] ?: true,
+                autoBackupBucketIds = prefs[KEY_AUTO_BACKUP_BUCKET_IDS] ?: emptySet()
             ).also { latestSnapshot = it }
         }
         .onStart { emit(latestSnapshot) }
+
+    /**
+     * Reads persisted DataStore preferences directly (safe on cold WorkManager start).
+     */
+    suspend fun readCurrent(): AppSettings = context.dataStore.data
+        .map { prefs ->
+            AppSettings(
+                themeMode = runCatching {
+                    ThemeMode.valueOf(prefs[KEY_THEME_MODE] ?: ThemeMode.DARK.name)
+                }.getOrDefault(ThemeMode.DARK),
+                themeAccent = runCatching {
+                    ThemeAccent.valueOf(prefs[KEY_THEME_ACCENT] ?: ThemeAccent.OCEAN_CYAN.name)
+                }.getOrDefault(ThemeAccent.OCEAN_CYAN),
+                dynamicColors = prefs[KEY_DYNAMIC_COLORS] ?: false,
+                compactGrid = prefs[KEY_COMPACT_GRID] ?: false,
+                allowSelfSignedCerts = prefs[KEY_ALLOW_SELF_SIGNED] ?: false,
+                allowScreenCapture = prefs[KEY_ALLOW_SCREEN_CAPTURE] ?: false,
+                biometricsEnabled = prefs[KEY_BIOMETRICS_ENABLED] ?: true,
+                retractTimeoutMs = prefs[KEY_RETRACT_TIMEOUT_MS] ?: RetractTimeout.FIVE_MINUTES.millis,
+                autoBackupEnabled = prefs[KEY_AUTO_BACKUP_ENABLED] ?: false,
+                autoBackupWifiOnly = prefs[KEY_AUTO_BACKUP_WIFI_ONLY] ?: true,
+                autoBackupChargingOnly = prefs[KEY_AUTO_BACKUP_CHARGING] ?: false,
+                autoBackupIncludeVideos = prefs[KEY_AUTO_BACKUP_INCLUDE_VIDEOS] ?: true,
+                autoBackupBucketIds = prefs[KEY_AUTO_BACKUP_BUCKET_IDS] ?: emptySet()
+            ).also { latestSnapshot = it }
+        }.first()
 
     suspend fun setThemeMode(mode: ThemeMode) {
         context.dataStore.edit { it[KEY_THEME_MODE] = mode.name }
@@ -103,6 +134,14 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    suspend fun setAutoBackupIncludeVideos(includeVideos: Boolean) {
+        context.dataStore.edit { it[KEY_AUTO_BACKUP_INCLUDE_VIDEOS] = includeVideos }
+    }
+
+    suspend fun setAutoBackupBucketIds(bucketIds: Set<String>) {
+        context.dataStore.edit { it[KEY_AUTO_BACKUP_BUCKET_IDS] = bucketIds }
+    }
+
     companion object {
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         private val KEY_THEME_ACCENT = stringPreferencesKey("theme_accent")
@@ -115,5 +154,7 @@ class SettingsRepository(private val context: Context) {
         private val KEY_AUTO_BACKUP_ENABLED = booleanPreferencesKey("auto_backup_enabled")
         private val KEY_AUTO_BACKUP_WIFI_ONLY = booleanPreferencesKey("auto_backup_wifi_only")
         private val KEY_AUTO_BACKUP_CHARGING = booleanPreferencesKey("auto_backup_charging_only")
+        private val KEY_AUTO_BACKUP_INCLUDE_VIDEOS = booleanPreferencesKey("auto_backup_include_videos")
+        private val KEY_AUTO_BACKUP_BUCKET_IDS = stringSetPreferencesKey("auto_backup_bucket_ids")
     }
 }

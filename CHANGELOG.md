@@ -2,6 +2,19 @@
 
 All notable changes to **HermitCloud Mobile** are documented in this file.
 
+## [0.0.0.2] — 2026-12-03 (Build 2)
+
+### Fixed
+- **ActivityResultRegistry Instant Crash**: Explicitly pinned `androidx.fragment:fragment-ktx:1.8.6` and `androidx.appcompat:appcompat:1.7.0` (resolving transitive `fragment:1.2.5` vs `activity:1.10.1` upper-16-bit `requestCode` crash on `+` FAB Photo Picker, Auto-Backup permission toggle, and Gateway `.json` import/export).
+- **Upload Wire Deserialization**: Replaced `Map<String, Boolean>` on `PUT /api/uploads/:id/thumb` and `DELETE /api/assets/:id` with typed `@Serializable` DTOs (`UploadThumbResponseDto`, `UploadChunkResponseDto`, `DeleteAssetResponseDto`).
+- **O(1)-RAM Streaming Dedup HMAC**: Replaced full-file `ArrayList<ByteArray>` buffering in `computeUriDedupHmac` with streaming `AssetStreamCrypto.computeDedupHmacFromStream`, preventing OOM on large videos.
+- **Key Zeroization Isolation & 24h Token Auto-Refresh**: Added `EncryptedDeviceVault.withEphemeralKeys` so background workers never mutate UI `inMemoryShellKey`, plus single-flight `401` token refresh via persisted `hashedKey`.
+- **Cold-Start Auto-Backup & Failure Handling**: `AutoBackupWorker` now reads DataStore directly (`readCurrent()`), marks `backed_up_media` only on confirmed `Uploaded`/`Duplicate` outcomes, and suppresses `RetractTimeout.IMMEDIATE` during system Photo Picker / permission modals.
+
+### Added
+- **Expanded Media Discovery & Controls**: `MediaDiscoveryScanner` covering Images + Videos (`IS_PENDING = 0`, `IS_TRASHED = 0`, up to 250 items per run), `ACCESS_MEDIA_LOCATION` + `MediaStore.setRequireOriginal` GPS preservation, Android 14+ `READ_MEDIA_VISUAL_USER_SELECTED` partial-access warning, **Back Up Now** trigger, **Include Videos** toggle, and **Device Folder** selector in `Settings → Server & Auto-Backup`.
+- **Regression Tests**: `ActivityResultCrashRegressionTest` and `UploadPipelineTest`.
+
 ## [0.0.0.1] — 2026-12-02 (Build 1)
 
 ### Added

@@ -77,9 +77,41 @@ class EncryptedDeviceVault(private val context: Context) {
             !prefs.getString(KEY_SHELL_KEY, null).isNullOrBlank()
     }
 
-    fun getUnlockedShellKey(): ByteArray? = inMemoryShellKey
+    fun getUnlockedShellKey(): ByteArray? = inMemoryShellKey?.copyOf()
 
-    fun getUnlockedDedupKey(): ByteArray? = inMemoryDedupKey
+    fun getUnlockedDedupKey(): ByteArray? = inMemoryDedupKey?.copyOf()
+
+    /**
+     * Decodes isolated local copies of `shellKey` and `dedupKey` for background workers
+     * without mutating `inMemoryShellKey` or disturbing `VaultLockManager` lock state.
+     * Both copies are zeroized unconditionally in `finally`.
+     */
+    inline fun <T> withEphemeralKeys(block: (shellKey: ByteArray, dedupKey: ByteArray) -> T): T? {
+        val rawShell = prefs.getString(KEY_SHELL_KEY, null) ?: return null
+        val rawDedup = prefs.getString(KEY_DEDUP_KEY, null) ?: return null
+        val shellCopy = try {
+            ShellCryptionEngine.base64Decode(rawShell)
+        } catch (_: Exception) {
+            return null
+        }
+        val dedupCopy = try {
+            ShellCryptionEngine.base64Decode(rawDedup)
+        } catch (_: Exception) {
+            shellCopy.fill(0)
+            return null
+        }
+        if (shellCopy.size != 32 || dedupCopy.size != 32) {
+            shellCopy.fill(0)
+            dedupCopy.fill(0)
+            return null
+        }
+        return try {
+            block(shellCopy, dedupCopy)
+        } finally {
+            shellCopy.fill(0)
+            dedupCopy.fill(0)
+        }
+    }
 
     /**
      * Rehydrates volatile RAM keys from hardware-encrypted preferences ONLY after

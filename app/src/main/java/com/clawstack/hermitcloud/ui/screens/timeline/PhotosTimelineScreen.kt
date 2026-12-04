@@ -1,6 +1,8 @@
 package com.clawstack.hermitcloud.ui.screens.timeline
 
 import android.content.Intent
+import android.os.Build
+import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -49,8 +51,16 @@ fun PhotosTimelineScreen(
     var showSearch by remember { mutableStateOf(false) }
     var showAlbumPicker by remember { mutableStateOf(false) }
 
+    val safePickerLimit = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            minOf(50, MediaStore.getPickImagesMaxLimit()).coerceAtLeast(2)
+        } else {
+            50
+        }
+    }
+
     val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 50)
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = safePickerLimit)
     ) { uris ->
         if (uris.isNotEmpty()) {
             viewModel.uploadPickedUris(uris)
@@ -79,6 +89,7 @@ fun PhotosTimelineScreen(
         floatingActionButton = {
             FloatingActionButton(
                 onClick = {
+                    viewModel.container.vaultLockManager.suppressNextBackgroundLockOnce()
                     photoPickerLauncher.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
                     )

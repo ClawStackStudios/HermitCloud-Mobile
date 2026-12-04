@@ -47,7 +47,7 @@ object NetworkSecurityHelper {
         }
         builder.connectTimeout(15, TimeUnit.SECONDS)
         builder.readTimeout(60, TimeUnit.SECONDS)
-        builder.writeTimeout(120, TimeUnit.SECONDS)
+        builder.writeTimeout(300, TimeUnit.SECONDS)
         builder.retryOnConnectionFailure(true)
     }
 }
@@ -84,15 +84,7 @@ object KtorClientProvider {
                     url {
                         takeFrom("${baseUrl.trimEnd('/')}/")
                     }
-                    header("X-Client-Platform", "HermitCloud-Android/0.0.0.1")
-                }
-            }
-
-            HttpResponseValidator {
-                validateResponse { response ->
-                    if (response.status == HttpStatusCode.Unauthorized) {
-                        onUnauthorized?.invoke()
-                    }
+                    header("X-Client-Platform", "HermitCloud-Android/0.0.0.2")
                 }
             }
         }

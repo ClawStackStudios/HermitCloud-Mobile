@@ -11,6 +11,8 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class ApiException(
     val statusCode: Int,
@@ -32,6 +34,8 @@ class HermitCloudApiClient(
     @Volatile
     private var cachedClient: HttpClient? = null
 
+    private val refreshMutex = Mutex()
+
     private fun clientFor(overrideBaseUrl: String? = null): HttpClient {
         val url = (overrideBaseUrl ?: deviceVault.getServerUrl() ?: "").trim().trimEnd('/')
         if (url.isBlank()) throw ApiException(0, "NO_SERVER_URL", "Server URL is not configured")
@@ -46,7 +50,7 @@ class HermitCloudApiClient(
             val fresh = KtorClientProvider.createClient(
                 baseUrl = url,
                 allowSelfSigned = allowSelfSigned,
-                onUnauthorized = if (overrideBaseUrl == null) onUnauthorized else null
+                onUnauthorized = null
             )
             cachedKey = key
             cachedClient = fresh
@@ -58,6 +62,44 @@ class HermitCloudApiClient(
         val token = deviceVault.getSessionToken()
             ?: throw ApiException(401, "NO_SESSION", "Vault session is not authenticated")
         header(HttpHeaders.Authorization, "Bearer $token")
+    }
+
+    private suspend fun trySingleFlightRefresh(failedToken: String?): Boolean = refreshMutex.withLock {
+        val currentToken = deviceVault.getSessionToken()
+        if (!currentToken.isNullOrBlank() && currentToken != failedToken) {
+            return true
+        }
+        val baseUrl = deviceVault.getServerUrl()
+        val hashedKey = deviceVault.getHashedKey()
+        if (baseUrl.isNullOrBlank() || hashedKey.isNullOrBlank()) {
+            onUnauthorized()
+            return false
+        }
+        return try {
+            val fresh = exchangeToken(baseUrl, hashedKey)
+            deviceVault.updateSessionToken(fresh.token)
+            true
+        } catch (e: ApiException) {
+            if (e.statusCode == 401 || e.statusCode == 403) {
+                onUnauthorized()
+            }
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private suspend inline fun <T> withAuthRetry(crossinline block: suspend () -> T): T {
+        val usedToken = deviceVault.getSessionToken()
+        return try {
+            block()
+        } catch (e: ApiException) {
+            if (e.statusCode == 401 && trySingleFlightRefresh(usedToken)) {
+                block()
+            } else {
+                throw e
+            }
+        }
     }
 
     private suspend inline fun <reified T> unwrapEnvelope(response: HttpResponse): T {
@@ -179,32 +221,33 @@ class HermitCloudApiClient(
         unwrapEnvelope<Map<String, Int>>(res)
     }
 
-    suspend fun deleteAsset(assetId: String, permanent: Boolean = false) {
+    suspend fun deleteAsset(assetId: String, permanent: Boolean = false) = withAuthRetry {
         val res = clientFor().delete("api/assets/$assetId") {
             attachBearer()
             if (permanent) parameter("permanent", "true")
         }
-        unwrapEnvelope<Map<String, Boolean>>(res)
+        unwrapEnvelope<DeleteAssetResponseDto>(res)
+        Unit
     }
 
-    suspend fun emptyTrash(): Int {
+    suspend fun emptyTrash(): Int = withAuthRetry {
         val res = clientFor().delete("api/assets/trash/empty") { attachBearer() }
-        return unwrapEnvelope<Map<String, Int>>(res)["purgedCount"] ?: 0
+        unwrapEnvelope<Map<String, Int>>(res)["purgedCount"] ?: 0
     }
 
-    suspend fun downloadEncryptedThumb(assetId: String): ByteArray {
+    suspend fun downloadEncryptedThumb(assetId: String): ByteArray = withAuthRetry {
         val res = clientFor().get("api/assets/$assetId/thumb") { attachBearer() }
         if (!res.status.isSuccess()) {
             throw ApiException(res.status.value, "THUMB_FETCH_FAILED", "Thumbnail download failed (${res.status.value})")
         }
-        return res.readBytes()
+        res.readBytes()
     }
 
     suspend fun downloadEncryptedOriginalRange(
         assetId: String,
         startByte: Long? = null,
         endByteInclusive: Long? = null
-    ): ByteArray {
+    ): ByteArray = withAuthRetry {
         val res = clientFor().get("api/assets/$assetId/original") {
             attachBearer()
             if (startByte != null && endByteInclusive != null) {
@@ -216,52 +259,58 @@ class HermitCloudApiClient(
         if (!res.status.isSuccess()) {
             throw ApiException(res.status.value, "ORIG_FETCH_FAILED", "Original stream fetch failed (${res.status.value})")
         }
-        return res.readBytes()
+        res.readBytes()
     }
 
-    suspend fun checkDedup(hmacs: List<String>): Map<String, String> {
+    suspend fun checkDedup(hmacs: List<String>): Map<String, String> = withAuthRetry {
         val res = clientFor().post("api/uploads/check-dedup") {
             attachBearer()
             contentType(ContentType.Application.Json)
             setBody(DedupCheckRequestDto(hmacs = hmacs))
         }
-        return unwrapEnvelope<DedupCheckResponseDto>(res).existing
+        unwrapEnvelope<DedupCheckResponseDto>(res).existing
     }
 
-    suspend fun initUpload(payload: InitUploadRequestDto): InitUploadResponseDto {
+    suspend fun initUpload(payload: InitUploadRequestDto): InitUploadResponseDto = withAuthRetry {
         val res = clientFor().post("api/uploads/init") {
             attachBearer()
             contentType(ContentType.Application.Json)
             setBody(payload)
         }
-        return unwrapEnvelope(res)
+        unwrapEnvelope(res)
     }
 
-    suspend fun putUploadThumb(uploadId: String, encryptedBytes: ByteArray) {
+    suspend fun putUploadThumb(uploadId: String, encryptedBytes: ByteArray): UploadThumbResponseDto = withAuthRetry {
         val res = clientFor().put("api/uploads/$uploadId/thumb") {
             attachBearer()
             contentType(ContentType.Application.OctetStream)
             setBody(encryptedBytes)
         }
-        unwrapEnvelope<Map<String, Boolean>>(res)
+        unwrapEnvelope(res)
     }
 
-    suspend fun putUploadChunk(uploadId: String, chunkIndex: Int, wireBytes: ByteArray) {
+    suspend fun putUploadChunk(uploadId: String, chunkIndex: Int, wireBytes: ByteArray): UploadChunkResponseDto = withAuthRetry {
         val res = clientFor().put("api/uploads/$uploadId/chunk/$chunkIndex") {
             attachBearer()
             contentType(ContentType.Application.OctetStream)
             setBody(wireBytes)
         }
-        unwrapEnvelope<Map<String, Int>>(res)
+        unwrapEnvelope(res)
     }
 
-    suspend fun completeUpload(uploadId: String, payload: CompleteUploadRequestDto): CompleteUploadResponseDto {
+    suspend fun completeUpload(uploadId: String, payload: CompleteUploadRequestDto): CompleteUploadResponseDto = withAuthRetry {
         val res = clientFor().post("api/uploads/$uploadId/complete") {
             attachBearer()
             contentType(ContentType.Application.Json)
             setBody(payload)
         }
-        return unwrapEnvelope(res)
+        unwrapEnvelope(res)
+    }
+
+    suspend fun abortUpload(uploadId: String) {
+        runCatching {
+            clientFor().delete("api/uploads/$uploadId") { attachBearer() }
+        }
     }
 
     suspend fun listAlbums(): List<AlbumDto> {

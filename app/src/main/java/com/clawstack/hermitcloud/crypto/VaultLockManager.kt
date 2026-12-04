@@ -33,12 +33,19 @@ class VaultLockManager(
     private var backgroundedAtMs: Long? = null
 
     @Volatile
+    private var suppressNextBackgroundLock: Boolean = false
+
+    @Volatile
     var retractTimeout: RetractTimeout = RetractTimeout.FIVE_MINUTES
 
     private val lockListeners = CopyOnWriteArrayList<() -> Unit>()
 
     fun registerOnLockListener(listener: () -> Unit) {
         lockListeners.add(listener)
+    }
+
+    fun suppressNextBackgroundLockOnce() {
+        suppressNextBackgroundLock = true
     }
 
     fun lockVaultNow() {
@@ -53,6 +60,7 @@ class VaultLockManager(
 
     fun markUnlocked() {
         backgroundedAtMs = null
+        suppressNextBackgroundLock = false
         _isLocked.value = false
     }
 
@@ -75,6 +83,10 @@ class VaultLockManager(
 
     fun onAppBackgrounded() {
         if (!deviceVault.hasConfiguredSession()) return
+        if (suppressNextBackgroundLock) {
+            suppressNextBackgroundLock = false
+            return
+        }
         if (retractTimeout == RetractTimeout.IMMEDIATE) {
             lockVaultNow()
         } else if (retractTimeout != RetractTimeout.NEVER) {

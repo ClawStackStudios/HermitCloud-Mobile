@@ -80,6 +80,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
     }
 
     override fun performLogoutOrWipe(panicWipe: Boolean) {
+        AutoBackupWorker.cancelAll(appContext)
         thumbnailCache.wipeDiskAndMemory()
         if (panicWipe) {
             deviceVault.panicWipeAll()

@@ -1,16 +1,18 @@
 package com.clawstack.hermitcloud.data.repository
 
-import android.content.ContentUris
 import android.content.Context
-import android.provider.MediaStore
 import androidx.work.*
 import com.clawstack.hermitcloud.HermitCloudApp
 import com.clawstack.hermitcloud.data.local.entities.BackedUpMediaEntity
+import com.clawstack.hermitcloud.data.media.MediaDiscoveryScanner
 import java.util.concurrent.TimeUnit
 
 /**
  * Opt-in background Camera Roll Auto-Backup worker (`WorkManager`).
- * Never runs unless explicitly enabled by the user in `Settings -> Server & Backup`.
+ * - Reads DataStore directly (`readCurrent()`) so cold background starts never no-op.
+ * - Uses isolated `withEphemeralKeys` so foreground UI `VaultLockManager` state is untouched.
+ * - Discovers BOTH Images & Videos with `IS_PENDING = 0` and `IS_TRASHED = 0`.
+ * - Marks `backed_up_media` ONLY on confirmed `Uploaded` or `Duplicate` outcomes.
  */
 class AutoBackupWorker(
     appContext: Context,
@@ -23,68 +25,85 @@ class AutoBackupWorker(
         val vault = container.deviceVault
         val ownerUuid = vault.getOwnerUuid() ?: return Result.success()
 
-        if (!container.settingsRepository.latestSnapshot.autoBackupEnabled) {
+        val settings = container.settingsRepository.readCurrent()
+        if (!settings.autoBackupEnabled) {
             return Result.success()
         }
 
-        // Only proceed when unlocked or if KeyStore-sealed keys are available
-        val wasLocked = vault.getUnlockedShellKey() == null
-        if (wasLocked && !vault.unsealKeysIntoMemory()) {
-            return Result.retry()
+        val discovered = MediaDiscoveryScanner.discoverMedia(
+            context = applicationContext,
+            includeVideos = settings.autoBackupIncludeVideos,
+            allowedBucketIds = settings.autoBackupBucketIds,
+            maxResults = 250
+        )
+        if (discovered.isEmpty()) {
+            return Result.success()
         }
 
-        return try {
-            val dedupKey = vault.getUnlockedDedupKey() ?: return Result.retry()
-            val dao = container.database.backedUpMediaDao()
-            val pendingUris = queryRecentCameraMedia(applicationContext, maxItems = 25)
+        val dao = container.database.backedUpMediaDao()
+        var uploadedCount = 0
+        var retryNeeded = false
 
-            for ((key, uri) in pendingUris) {
-                if (dao.isBackedUp(ownerUuid, key)) continue
-                val hmac = container.mediaUploadManager.computeUriDedupHmac(uri, dedupKey)
-                container.mediaUploadManager.uploadUris(listOf(uri))
-                dao.markBackedUp(
-                    BackedUpMediaEntity(
-                        mediaStoreKey = key,
-                        ownerUuid = ownerUuid,
-                        dedupHmac = hmac,
-                        backedUpAtMs = System.currentTimeMillis()
+        val completed = vault.withEphemeralKeys { shellKey, dedupKey ->
+            for (item in discovered) {
+                if (isStopped) break
+                if (dao.isBackedUp(ownerUuid, item.mediaStoreKey)) continue
+
+                when (
+                    val outcome = container.mediaUploadManager.uploadSingleUri(
+                        uri = item.uri,
+                        shellKey = shellKey,
+                        dedupKey = dedupKey,
+                        fallbackModifiedMs = item.fallbackCapturedMs
                     )
-                )
-            }
-            Result.success()
-        } catch (_: Exception) {
-            Result.retry()
-        } finally {
-            if (wasLocked) {
-                vault.zeroizeMemory()
-            }
-        }
-    }
-
-    private fun queryRecentCameraMedia(context: Context, maxItems: Int): List<Pair<String, android.net.Uri>> {
-        val results = ArrayList<Pair<String, android.net.Uri>>()
-        val projection = arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DATE_ADDED)
-        runCatching {
-            context.contentResolver.query(
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                projection,
-                null,
-                null,
-                "${MediaStore.Images.Media.DATE_ADDED} DESC"
-            )?.use { cursor ->
-                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
-                while (cursor.moveToNext() && results.size < maxItems) {
-                    val id = cursor.getLong(idCol)
-                    val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
-                    results.add("img:$id" to uri)
+                ) {
+                    is UploadOutcome.Uploaded -> {
+                        uploadedCount += 1
+                        dao.markBackedUp(
+                            BackedUpMediaEntity(
+                                mediaStoreKey = item.mediaStoreKey,
+                                ownerUuid = ownerUuid,
+                                dedupHmac = outcome.dedupHmac,
+                                backedUpAtMs = System.currentTimeMillis()
+                            )
+                        )
+                    }
+                    is UploadOutcome.Duplicate -> {
+                        dao.markBackedUp(
+                            BackedUpMediaEntity(
+                                mediaStoreKey = item.mediaStoreKey,
+                                ownerUuid = ownerUuid,
+                                dedupHmac = outcome.dedupHmac,
+                                backedUpAtMs = System.currentTimeMillis()
+                            )
+                        )
+                    }
+                    is UploadOutcome.Failed -> {
+                        retryNeeded = true
+                    }
                 }
             }
+            true
         }
-        return results
+
+        if (completed == null) {
+            return if (runAttemptCount >= 4) Result.failure() else Result.retry()
+        }
+
+        if (uploadedCount > 0) {
+            runCatching { container.vaultRepository.syncVault() }
+        }
+
+        return if (retryNeeded && runAttemptCount < 4) {
+            Result.retry()
+        } else {
+            Result.success()
+        }
     }
 
     companion object {
-        private const val WORK_NAME = "hermitcloud_camera_autobackup"
+        private const val PERIODIC_WORK_NAME = "hermitcloud_camera_autobackup"
+        private const val IMMEDIATE_WORK_NAME = "hermitcloud_camera_autobackup_now"
 
         fun syncSchedule(
             context: Context,
@@ -94,23 +113,49 @@ class AutoBackupWorker(
         ) {
             val wm = WorkManager.getInstance(context)
             if (!enabled) {
-                wm.cancelUniqueWork(WORK_NAME)
+                wm.cancelUniqueWork(PERIODIC_WORK_NAME)
+                wm.cancelUniqueWork(IMMEDIATE_WORK_NAME)
                 return
             }
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
                 .setRequiresCharging(chargingOnly)
+                .setRequiresBatteryNotLow(true)
                 .build()
 
             val req = PeriodicWorkRequestBuilder<AutoBackupWorker>(6, TimeUnit.HOURS)
                 .setConstraints(constraints)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .build()
 
             wm.enqueueUniquePeriodicWork(
-                WORK_NAME,
+                PERIODIC_WORK_NAME,
                 ExistingPeriodicWorkPolicy.UPDATE,
                 req
             )
+        }
+
+        fun triggerNow(context: Context, wifiOnly: Boolean) {
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
+                .build()
+
+            val req = OneTimeWorkRequestBuilder<AutoBackupWorker>()
+                .setConstraints(constraints)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS)
+                .build()
+
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                IMMEDIATE_WORK_NAME,
+                ExistingWorkPolicy.KEEP,
+                req
+            )
+        }
+
+        fun cancelAll(context: Context) {
+            val wm = WorkManager.getInstance(context)
+            wm.cancelUniqueWork(PERIODIC_WORK_NAME)
+            wm.cancelUniqueWork(IMMEDIATE_WORK_NAME)
         }
     }
 }

@@ -252,6 +252,24 @@ data class CompleteUploadResponseDto(
 )
 
 @Serializable
+data class UploadThumbResponseDto(
+    val thumbReceived: Boolean = true,
+    val bytes: Long = 0L
+)
+
+@Serializable
+data class UploadChunkResponseDto(
+    val chunkIndex: Int = 0,
+    val bytes: Long = 0L
+)
+
+@Serializable
+data class DeleteAssetResponseDto(
+    val deleted: Boolean = false,
+    val permanent: Boolean = false
+)
+
+@Serializable
 data class AlbumDto(
     val id: String,
     val title: String,

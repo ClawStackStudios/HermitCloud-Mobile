@@ -215,16 +215,38 @@ fun SettingsServerBackupScreen(
     val colors = LocalHermitColors.current
     val context = LocalContext.current
 
+    var showFolderDialog by remember { mutableStateOf(false) }
+    var deviceBuckets by remember {
+        mutableStateOf<List<com.clawstack.hermitcloud.data.media.DeviceMediaBucket>>(emptyList())
+    }
+
     val mediaPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
-        if (grants.values.any { it }) {
+        val hasFullMedia = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            grants[Manifest.permission.READ_MEDIA_IMAGES] == true ||
+                grants[Manifest.permission.READ_MEDIA_VIDEO] == true
+        } else {
+            grants[Manifest.permission.READ_EXTERNAL_STORAGE] == true
+        }
+        val hasPartialOnly = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            !hasFullMedia &&
+            grants["android.permission.READ_MEDIA_VISUAL_USER_SELECTED"] == true
+
+        if (hasFullMedia) {
             viewModel.configureAutoBackup(
                 context = context,
                 enabled = true,
                 wifiOnly = settings.autoBackupWifiOnly,
                 chargingOnly = settings.autoBackupChargingOnly
             )
+            viewModel.triggerBackupNow(context)
+        } else if (hasPartialOnly) {
+            viewModel.setStatusMessage(
+                "Partial photo access granted — select 'Allow all' in App Settings for automatic Camera Roll backup."
+            )
+        } else {
+            viewModel.setStatusMessage("Media permission denied — Auto-Backup remains disabled.")
         }
     }
 
@@ -251,6 +273,14 @@ fun SettingsServerBackupScreen(
             )
         }
 
+        if (!state.statusMessage.isNullOrBlank()) {
+            Text(
+                text = state.statusMessage!!,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.primaryAccent
+            )
+        }
+
         SwitchRowCard(
             title = "Trust Self-Signed Home-Lab TLS",
             subtitle = "Allow private LAN / Tailscale X.509 certificates",
@@ -260,15 +290,29 @@ fun SettingsServerBackupScreen(
 
         SwitchRowCard(
             title = "Opt-In Background Camera Auto-Backup",
-            subtitle = "Encrypt & upload new Camera Roll photos via WorkManager (HMAC deduplicated)",
+            subtitle = "Encrypt & upload Camera Roll photos & videos via WorkManager (HMAC deduplicated)",
             checked = settings.autoBackupEnabled,
             onCheckedChange = { enable ->
                 if (enable) {
-                    val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
-                    } else {
-                        arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+                    val perms = when {
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> arrayOf(
+                            Manifest.permission.READ_MEDIA_IMAGES,
+                            Manifest.permission.READ_MEDIA_VIDEO,
+                            "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+                            Manifest.permission.ACCESS_MEDIA_LOCATION
+                        )
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(
+                            Manifest.permission.READ_MEDIA_IMAGES,
+                            Manifest.permission.READ_MEDIA_VIDEO,
+                            Manifest.permission.ACCESS_MEDIA_LOCATION
+                        )
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> arrayOf(
+                            Manifest.permission.READ_EXTERNAL_STORAGE,
+                            Manifest.permission.ACCESS_MEDIA_LOCATION
+                        )
+                        else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
                     }
+                    viewModel.container.vaultLockManager.suppressNextBackgroundLockOnce()
                     mediaPermissionLauncher.launch(perms)
                 } else {
                     viewModel.configureAutoBackup(context, false, settings.autoBackupWifiOnly, settings.autoBackupChargingOnly)
@@ -277,6 +321,37 @@ fun SettingsServerBackupScreen(
         )
 
         if (settings.autoBackupEnabled) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = { viewModel.triggerBackupNow(context) },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                ) {
+                    Text("Back Up Now")
+                }
+                OutlinedButton(
+                    onClick = {
+                        deviceBuckets = com.clawstack.hermitcloud.data.media.MediaDiscoveryScanner.listDeviceBuckets(context)
+                        showFolderDialog = true
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                ) {
+                    val count = settings.autoBackupBucketIds.size
+                    Text(if (count == 0) "Folders: All" else "Folders ($count)")
+                }
+            }
+
+            SwitchRowCard(
+                title = "Include Videos in Auto-Backup",
+                subtitle = "Stream 4 MiB HC01 encrypted chunks in constant RAM",
+                checked = settings.autoBackupIncludeVideos,
+                onCheckedChange = viewModel::setAutoBackupIncludeVideos
+            )
             SwitchRowCard(
                 title = "Unmetered Wi-Fi Only",
                 subtitle = "Pause background encrypted uploads on cellular data",
@@ -294,6 +369,50 @@ fun SettingsServerBackupScreen(
                 }
             )
         }
+    }
+
+    if (showFolderDialog) {
+        AlertDialog(
+            onDismissRequest = { showFolderDialog = false },
+            title = { Text("Select Backup Folders") },
+            text = {
+                if (deviceBuckets.isEmpty()) {
+                    Text("No local media folders detected yet.")
+                } else {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.verticalScroll(rememberScrollState())
+                    ) {
+                        Text(
+                            text = "Leave all unchecked to back up all device folders.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary
+                        )
+                        for (bucket in deviceBuckets.take(20)) {
+                            val checked = settings.autoBackupBucketIds.contains(bucket.bucketId)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { viewModel.toggleAutoBackupBucket(bucket.bucketId) }
+                            ) {
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = { viewModel.toggleAutoBackupBucket(bucket.bucketId) }
+                                )
+                                Text(
+                                    text = "${bucket.bucketName} (${bucket.itemCount})",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showFolderDialog = false }) { Text("Done") }
+            }
+        )
     }
 }
 

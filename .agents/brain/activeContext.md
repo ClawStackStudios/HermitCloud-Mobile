@@ -1,9 +1,9 @@
 # Active Context — HermitCloud Mobile (Sliding Window: Latest 10)
 
 ## Current Focus
-- Genesis `v0.0.0.1 (Build 1)` Android client scaffold complete; pushing to `ClawStackStudios/HermitCloud-Mobile` and verifying GitHub Actions Cloud CI (`audit_docs_drift.py`, `testDebugUnitTest`, `assembleDebug`).
+- `v0.0.0.2 (Build 2)` — Stroke A complete: fixed `fragment:1.2.5` vs `activity:1.10.1` `requestCode` instant crash + all 6 P0 upload/auto-backup pipeline defects, added `MediaDiscoveryScanner`, Android 14+ partial-access UX, **Back Up Now**, and Robolectric regression tests. Running CI & closing Issues `#1`–`#5`.
 
 ## Recent Events
-1. **2026-12-02 — Stroke 1–3 Core Bedrock**: Initialized Gradle 9.3.1, AGP 9.1.1, Kotlin 2.2.10, Compose BOM 2024.09.00, 16 KB page-aligned SQLCipher 4.6.1, Ktor 2.3.12, `ShellCryptionEngine` (`hermitcloud-shellcryption-v1`), `AssetStreamCrypto` (`HC01` 4 MiB chunked streams), `ThumbHashCodec`, `EncryptedDeviceVault`, `VaultLockManager`, `HcChunkedMediaDataSource`, `MediaUploadManager`, and `AutoBackupWorker`.
-2. **2026-12-02 — Stroke 4 Reef Modernist Compose UI**: Implemented `HermitCloudTheme` (`Abyssal Dark` + `Ocean Mist Light` + 6 Reef accents), `GatewayScreen`, `LockScreen`, `PhotosTimelineScreen`, `LightboxScreen`, `ExploreScreen`, `AlbumsScreen`, `AlbumDetailScreen`, 5 `Settings` sub-screens, and `MainActivity`.
-3. **2026-12-02 — Stroke 5 Verification & Docs**: Authored `CryptoAndStreamTest`, `VaultLockAndPinTest`, `DatabaseScopingTest`, root docs, `scripts/audit_docs_drift.py`, and `.github/workflows/{ci,pr-check,release}.yml`.
+1. **2026-12-03 — Crash Forensics & 19-Rung Blueprint**: Verified `fragment:1.2.5` in `manifest-merger-release-report.txt` as the deterministic root cause of all 4 `ActivityResultRegistry` crashes; identified 6 downstream P0 upload/auto-backup defects.
+2. **2026-12-03 — GitHub Milestones & Issues**: Registered Milestone 1 (`v0.0.0.2`, `#1`–`#5`), Milestone 2 (`v0.0.0.3`, `#6`–`#7`), and server-side `HermitCloud#1`.
+3. **2026-12-03 — Stroke A Implementation (`v0.0.0.2`)**: Pinned `fragment-ktx:1.8.6` & `appcompat:1.7.0`, fixed `UploadThumbResponseDto`/`DeleteAssetResponseDto`, added $O(1)$-RAM `computeDedupHmacFromStream`, `withEphemeralKeys`, single-flight `401` refresh, `readCurrent()`, `MediaDiscoveryScanner`, and `ActivityResultCrashRegressionTest` + `UploadPipelineTest`.

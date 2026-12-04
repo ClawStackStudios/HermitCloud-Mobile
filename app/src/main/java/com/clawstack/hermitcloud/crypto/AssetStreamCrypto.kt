@@ -338,4 +338,58 @@ object AssetStreamCrypto {
         }
         return computeDedupHmacFromChunks(dedupKey, seq)
     }
+
+    /**
+     * Computes the exact same chained 4 MiB chunk HMAC-SHA256 in constant ~4 MiB RAM
+     * by streaming directly from `inputStream` into `javax.crypto.Mac`, and returns
+     * `(dedupHmacHex, actualTotalPlainBytes)`.
+     */
+    fun computeDedupHmacFromStream(
+        dedupKey: ByteArray,
+        inputStream: java.io.InputStream,
+        chunkSize: Int = DEFAULT_PLAIN_CHUNK_BYTES
+    ): Pair<String, Long> {
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        val keySpec = javax.crypto.spec.SecretKeySpec(dedupKey, "HmacSHA256")
+        mac.init(keySpec)
+
+        val chunkMacs = ArrayList<ByteArray>()
+        val buf = ByteArray(chunkSize)
+        val idxBuf = ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN)
+        var totalBytes = 0L
+        var index = 0
+
+        while (true) {
+            var readTotal = 0
+            while (readTotal < chunkSize) {
+                val n = inputStream.read(buf, readTotal, chunkSize - readTotal)
+                if (n <= 0) break
+                readTotal += n
+            }
+            if (readTotal <= 0) break
+            mac.reset()
+            idxBuf.clear()
+            idxBuf.putInt(index)
+            mac.update(idxBuf.array(), 0, 4)
+            mac.update(buf, 0, readTotal)
+            chunkMacs.add(mac.doFinal())
+            totalBytes += readTotal.toLong()
+            index += 1
+        }
+
+        if (chunkMacs.isEmpty()) {
+            mac.reset()
+            idxBuf.clear()
+            idxBuf.putInt(0)
+            mac.update(idxBuf.array(), 0, 4)
+            chunkMacs.add(mac.doFinal())
+        }
+
+        val summary = ByteBuffer.allocate(chunkMacs.size * 32 + 8).order(ByteOrder.BIG_ENDIAN).apply {
+            for (m in chunkMacs) put(m)
+            putInt(((totalBytes ushr 32) and 0xFFFFFFFFL).toInt())
+            putInt((totalBytes and 0xFFFFFFFFL).toInt())
+        }.array()
+        return ClawCrypto.bytesToHex(ShellCryptionEngine.hmacSha256(dedupKey, summary)) to totalBytes
+    }
 }

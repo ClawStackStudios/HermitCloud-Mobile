@@ -131,6 +131,10 @@ class SettingsViewModel(
         _uiState.update { it.copy(hasPinConfigured = false, statusMessage = "Vault PIN removed") }
     }
 
+    fun setStatusMessage(message: String?) {
+        _uiState.update { it.copy(statusMessage = message) }
+    }
+
     fun configureAutoBackup(
         context: Context,
         enabled: Boolean,
@@ -147,6 +151,26 @@ class SettingsViewModel(
                     statusMessage = if (enabled) "Background Camera Auto-Backup scheduled" else "Auto-Backup disabled"
                 )
             }
+        }
+    }
+
+    fun triggerBackupNow(context: Context) {
+        val settings = appSettings.value
+        AutoBackupWorker.triggerNow(context, wifiOnly = settings.autoBackupWifiOnly)
+        _uiState.update { it.copy(statusMessage = "Camera Roll backup queued in WorkManager") }
+    }
+
+    fun setAutoBackupIncludeVideos(includeVideos: Boolean) {
+        viewModelScope.launch {
+            container.settingsRepository.setAutoBackupIncludeVideos(includeVideos)
+        }
+    }
+
+    fun toggleAutoBackupBucket(bucketId: String) {
+        viewModelScope.launch {
+            val current = appSettings.value.autoBackupBucketIds.toMutableSet()
+            if (current.contains(bucketId)) current.remove(bucketId) else current.add(bucketId)
+            container.settingsRepository.setAutoBackupBucketIds(current)
         }
     }
 

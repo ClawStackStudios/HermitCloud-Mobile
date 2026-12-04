@@ -13,6 +13,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 import kotlin.math.max
@@ -25,8 +27,15 @@ data class UploadJobState(
     val errorMessage: String? = null
 )
 
+sealed interface UploadOutcome {
+    data class Uploaded(val dedupHmac: String) : UploadOutcome
+    data class Duplicate(val dedupHmac: String) : UploadOutcome
+    data class Failed(val errorMessage: String) : UploadOutcome
+}
+
 /**
- *Bounded-memory 4 MiB `HC01` chunked uploader matching `photoIngestionService.ts`.
+ * Bounded-memory 4 MiB `HC01` chunked uploader matching `photoIngestionService.ts`.
+ * Uses isolated ephemeral key copies and $O(1)$-RAM streaming HMAC calculation.
  */
 class MediaUploadManager(
     private val appContext: Context,
@@ -34,6 +43,7 @@ class MediaUploadManager(
     private val apiClient: HermitCloudApiClient,
     private val vaultRepository: VaultRepository
 ) {
+    private val uploadMutex = Mutex()
     private val _jobs = MutableStateFlow<List<UploadJobState>>(emptyList())
     val jobs: StateFlow<List<UploadJobState>> = _jobs.asStateFlow()
 
@@ -42,31 +52,56 @@ class MediaUploadManager(
     }
 
     suspend fun uploadUris(uris: List<Uri>): Pair<Int, Int> = withContext(Dispatchers.IO) {
-        val shellKey = deviceVault.getUnlockedShellKey()
-            ?: throw IllegalStateException("Vault is retracted — unlock before uploading")
-        val dedupKey = deviceVault.getUnlockedDedupKey()
-            ?: throw IllegalStateException("Missing deduplication key")
+        if (uris.isEmpty()) return@withContext 0 to 0
 
-        var uploaded = 0
-        var duplicates = 0
+        val result = deviceVault.withEphemeralKeys { shellKey, dedupKey ->
+            var uploaded = 0
+            var duplicates = 0
+            for (uri in uris) {
+                when (uploadSingleUri(uri = uri, shellKey = shellKey, dedupKey = dedupKey)) {
+                    is UploadOutcome.Uploaded -> uploaded += 1
+                    is UploadOutcome.Duplicate -> duplicates += 1
+                    is UploadOutcome.Failed -> Unit
+                }
+            }
+            uploaded to duplicates
+        } ?: throw IllegalStateException("Vault is not configured — Claw In before uploading")
 
-        for (uri in uris) {
+        if (result.first > 0) {
+            vaultRepository.syncVault()
+        }
+        result
+    }
+
+    suspend fun uploadSingleUri(
+        uri: Uri,
+        shellKey: ByteArray,
+        dedupKey: ByteArray,
+        fallbackModifiedMs: Long = System.currentTimeMillis()
+    ): UploadOutcome = uploadMutex.withLock {
+        withContext(Dispatchers.IO) {
             val jobId = ClawCrypto.generateUuid()
             updateJob(UploadJobState(jobId, "Inspecting media…", "hashing", 8))
 
+            var activeUploadId: String? = null
             try {
-                val inspected = AndroidMediaInspector.inspectUri(appContext, uri)
-                updateJob(UploadJobState(jobId, inspected.fileName, "hashing", 18))
-
-                val dedupHmac = computeUriDedupHmac(uri, dedupKey)
-                val existing = apiClient.checkDedup(listOf(dedupHmac))
-                if (existing.containsKey(dedupHmac)) {
-                    duplicates += 1
-                    updateJob(UploadJobState(jobId, inspected.fileName, "duplicate", 100))
-                    continue
+                val (dedupHmac, actualPlainSize) = computeUriDedupHmacAndSize(uri, dedupKey)
+                if (actualPlainSize <= 0L) {
+                    val msg = "Media stream is empty or unreadable"
+                    updateJob(UploadJobState(jobId, "Skipped unreadable file", "error", 100, msg))
+                    return@withContext UploadOutcome.Failed(msg)
                 }
 
-                updateJob(UploadJobState(jobId, inspected.fileName, "encrypting", 32))
+                val inspected = AndroidMediaInspector.inspectUri(appContext, uri, fallbackModifiedMs)
+                updateJob(UploadJobState(jobId, inspected.fileName, "hashing", 18))
+
+                val existing = apiClient.checkDedup(listOf(dedupHmac))
+                if (existing.containsKey(dedupHmac)) {
+                    updateJob(UploadJobState(jobId, inspected.fileName, "duplicate", 100))
+                    return@withContext UploadOutcome.Duplicate(dedupHmac)
+                }
+
+                updateJob(UploadJobState(jobId, inspected.fileName, "encrypting", 30))
                 val assetId = ClawCrypto.generateUuid()
                 val origBlobId = ClawCrypto.generateUuid()
                 val thumbBlobId = ClawCrypto.generateUuid()
@@ -78,15 +113,18 @@ class MediaUploadManager(
                 val origSubkey = AssetStreamCrypto.deriveAssetSubkey(fek, assetId, AssetStreamCrypto.SubkeyPurpose.ORIG)
                 fek.fill(0)
 
-                val encryptedThumb = AssetStreamCrypto.encryptWholeStream(
-                    plaintext = inspected.thumbWebpBytes,
-                    subkey = thumbSubkey,
-                    blobId = thumbBlobId
-                )
-                thumbSubkey.fill(0)
+                val encryptedThumb = try {
+                    AssetStreamCrypto.encryptWholeStream(
+                        plaintext = inspected.thumbWebpBytes,
+                        subkey = thumbSubkey,
+                        blobId = thumbBlobId
+                    )
+                } finally {
+                    thumbSubkey.fill(0)
+                }
 
                 val chunkSize = AssetStreamCrypto.DEFAULT_PLAIN_CHUNK_BYTES
-                val totalChunks = max(1, ceil(inspected.sizeBytes.toDouble() / chunkSize).toInt())
+                val totalChunks = max(1, ceil(actualPlainSize.toDouble() / chunkSize).toInt())
 
                 updateJob(UploadJobState(jobId, inspected.fileName, "uploading", 42))
                 val init = apiClient.initUpload(
@@ -94,47 +132,53 @@ class MediaUploadManager(
                         assetId = assetId,
                         origBlobId = origBlobId,
                         thumbBlobId = thumbBlobId,
-                        expectedPlainSizeBytes = inspected.sizeBytes,
+                        expectedPlainSizeBytes = actualPlainSize,
                         expectedChunks = totalChunks
                     )
                 )
+                activeUploadId = init.uploadId
                 apiClient.putUploadThumb(init.uploadId, encryptedThumb)
 
                 val streamHeader = AssetStreamCrypto.createStreamHeader(chunkSize)
-                appContext.contentResolver.openInputStream(uri)?.use { stream ->
-                    val buffer = ByteArray(chunkSize)
-                    for (c in 0 until totalChunks) {
-                        var readTotal = 0
-                        while (readTotal < chunkSize) {
-                            val n = stream.read(buffer, readTotal, chunkSize - readTotal)
-                            if (n <= 0) break
-                            readTotal += n
-                        }
-                        val plainSlice = buffer.copyOfRange(0, readTotal)
-                        val encSlice = AssetStreamCrypto.encryptStreamChunk(
-                            subkey = origSubkey,
-                            baseNonce = streamHeader.baseNonce,
-                            blobId = origBlobId,
-                            chunkIndex = c,
-                            isFinal = c == totalChunks - 1,
-                            plaintext = plainSlice
-                        )
-                        val wireBytes = if (c == 0) {
-                            ByteArray(streamHeader.headerBytes.size + encSlice.size).also { combined ->
-                                System.arraycopy(streamHeader.headerBytes, 0, combined, 0, streamHeader.headerBytes.size)
-                                System.arraycopy(encSlice, 0, combined, streamHeader.headerBytes.size, encSlice.size)
+                try {
+                    val stream = AndroidMediaInspector.openOriginalStream(appContext, uri)
+                        ?: throw IllegalStateException("Unable to reopen media stream for encryption")
+                    stream.use { input ->
+                        val buffer = ByteArray(chunkSize)
+                        for (c in 0 until totalChunks) {
+                            var readTotal = 0
+                            while (readTotal < chunkSize) {
+                                val n = input.read(buffer, readTotal, chunkSize - readTotal)
+                                if (n <= 0) break
+                                readTotal += n
                             }
-                        } else {
-                            encSlice
+                            val plainSlice = buffer.copyOfRange(0, readTotal)
+                            val encSlice = AssetStreamCrypto.encryptStreamChunk(
+                                subkey = origSubkey,
+                                baseNonce = streamHeader.baseNonce,
+                                blobId = origBlobId,
+                                chunkIndex = c,
+                                isFinal = c == totalChunks - 1,
+                                plaintext = plainSlice
+                            )
+                            val wireBytes = if (c == 0) {
+                                ByteArray(streamHeader.headerBytes.size + encSlice.size).also { combined ->
+                                    System.arraycopy(streamHeader.headerBytes, 0, combined, 0, streamHeader.headerBytes.size)
+                                    System.arraycopy(encSlice, 0, combined, streamHeader.headerBytes.size, encSlice.size)
+                                }
+                            } else {
+                                encSlice
+                            }
+                            apiClient.putUploadChunk(init.uploadId, c, wireBytes)
+                            val pct = 45 + (((c + 1) * 45) / totalChunks)
+                            updateJob(UploadJobState(jobId, inspected.fileName, "uploading", pct))
                         }
-                        apiClient.putUploadChunk(init.uploadId, c, wireBytes)
-                        val pct = 45 + (((c + 1) * 45) / totalChunks)
-                        updateJob(UploadJobState(jobId, inspected.fileName, "uploading", pct))
                     }
+                } finally {
+                    origSubkey.fill(0)
                 }
-                origSubkey.fill(0)
 
-                apiClient.completeUpload(
+                val complete = apiClient.completeUpload(
                     init.uploadId,
                     CompleteUploadRequestDto(
                         dedupHmac = dedupHmac,
@@ -142,7 +186,7 @@ class MediaUploadManager(
                         width = inspected.width,
                         height = inspected.height,
                         durationMs = inspected.durationMs,
-                        sizeBytes = inspected.sizeBytes,
+                        sizeBytes = actualPlainSize,
                         capturedAtMs = inspected.capturedAtMs,
                         capturedYear = inspected.capturedYear,
                         capturedMonth = inspected.capturedMonth,
@@ -154,38 +198,35 @@ class MediaUploadManager(
                         cameraLabel = inspected.cameraLabel
                     )
                 )
-                uploaded += 1
-                updateJob(UploadJobState(jobId, inspected.fileName, "done", 100))
-            } catch (e: Exception) {
-                updateJob(UploadJobState(jobId, "Upload failed", "error", 100, e.message))
-            }
-        }
-
-        if (uploaded > 0) {
-            vaultRepository.syncVault()
-        }
-        uploaded to duplicates
-    }
-
-    suspend fun computeUriDedupHmac(uri: Uri, dedupKey: ByteArray): String = withContext(Dispatchers.IO) {
-        val chunkSize = AssetStreamCrypto.DEFAULT_PLAIN_CHUNK_BYTES
-        val chunks = ArrayList<ByteArray>()
-        appContext.contentResolver.openInputStream(uri)?.use { stream ->
-            val buf = ByteArray(chunkSize)
-            while (true) {
-                var readTotal = 0
-                while (readTotal < chunkSize) {
-                    val n = stream.read(buf, readTotal, chunkSize - readTotal)
-                    if (n <= 0) break
-                    readTotal += n
+                activeUploadId = null
+                if (complete.duplicate) {
+                    updateJob(UploadJobState(jobId, inspected.fileName, "duplicate", 100))
+                    UploadOutcome.Duplicate(dedupHmac)
+                } else {
+                    updateJob(UploadJobState(jobId, inspected.fileName, "done", 100))
+                    UploadOutcome.Uploaded(dedupHmac)
                 }
-                if (readTotal <= 0) break
-                chunks.add(buf.copyOfRange(0, readTotal))
+            } catch (e: Exception) {
+                activeUploadId?.let { apiClient.abortUpload(it) }
+                val msg = e.message ?: "Upload failed"
+                updateJob(UploadJobState(jobId, "Upload failed", "error", 100, msg))
+                UploadOutcome.Failed(msg)
             }
         }
-        if (chunks.isEmpty()) chunks.add(ByteArray(0))
-        AssetStreamCrypto.computeDedupHmacFromChunks(dedupKey, chunks.asSequence())
     }
+
+    suspend fun computeUriDedupHmacAndSize(uri: Uri, dedupKey: ByteArray): Pair<String, Long> =
+        withContext(Dispatchers.IO) {
+            val stream = AndroidMediaInspector.openOriginalStream(appContext, uri)
+                ?: return@withContext "" to 0L
+            stream.use { input ->
+                AssetStreamCrypto.computeDedupHmacFromStream(
+                    dedupKey = dedupKey,
+                    inputStream = input,
+                    chunkSize = AssetStreamCrypto.DEFAULT_PLAIN_CHUNK_BYTES
+                )
+            }
+        }
 
     private fun updateJob(next: UploadJobState) {
         val current = _jobs.value.toMutableList()
