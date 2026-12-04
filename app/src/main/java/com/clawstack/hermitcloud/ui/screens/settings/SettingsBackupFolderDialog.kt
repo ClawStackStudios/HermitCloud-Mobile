@@ -11,14 +11,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.clawstack.hermitcloud.data.local.AppSettings
-import com.clawstack.hermitcloud.data.media.MediaBucketInfo
+import com.clawstack.hermitcloud.data.media.DeviceMediaBucket
 import com.clawstack.hermitcloud.ui.theme.LocalHermitColors
 
 @Composable
 fun BackupFolderPickerDialog(
     context: Context,
     settings: AppSettings,
-    deviceBuckets: List<MediaBucketInfo>,
+    deviceBuckets: List<DeviceMediaBucket>,
     viewModel: SettingsViewModel,
     onDismiss: () -> Unit
 ) {
