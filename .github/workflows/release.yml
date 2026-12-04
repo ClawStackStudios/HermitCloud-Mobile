@@ -52,7 +52,7 @@ jobs:
           else
             COMMIT_MSG=$(git log -1 --pretty=%B)
             if echo "$COMMIT_MSG" | grep -iE -- '--release[ =]+v?[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?' > /dev/null; then
-              EXTRACTED_TAG=$(echo "$COMMIT_MSG" | grep -ioE -- '--release[ =]+v?[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?' | sed -E 's/--release[ =]+//i')
+              EXTRACTED_TAG=$(echo "$COMMIT_MSG" | grep -ioE -- '--release[ =]+v?[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?' | head -n 1 | sed -E 's/--release[ =]+//i' | tr -d '[:space:]')
               [[ ! "$EXTRACTED_TAG" =~ ^v ]] && EXTRACTED_TAG="v$EXTRACTED_TAG"
               echo "tag=$EXTRACTED_TAG" >> $GITHUB_OUTPUT
               if ! git rev-parse -q --verify "refs/tags/$EXTRACTED_TAG" >/dev/null; then
