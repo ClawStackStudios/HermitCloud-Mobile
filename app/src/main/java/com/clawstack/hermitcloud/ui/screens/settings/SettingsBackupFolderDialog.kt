@@ -30,15 +30,15 @@ fun TrashRetentionCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(colors.bgCard)
-            .border(1.dp, colors.border, RoundedCornerShape(14.dp))
+            .background(colors.bgSurface)
+            .border(1.dp, colors.borderSubtle, RoundedCornerShape(14.dp))
             .padding(14.dp)
     ) {
         Text(
             text = "Trash Bin Retention",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
-            color = colors.textPrimary
+            color = colors.textMain
         )
         Text(
             text = "Deleting photos in HermitCloud never deletes files on your device. Server copies move to Trash and are permanently removed after the selected retention period.",
