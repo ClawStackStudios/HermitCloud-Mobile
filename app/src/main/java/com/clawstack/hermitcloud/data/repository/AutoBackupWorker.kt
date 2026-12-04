@@ -41,6 +41,7 @@ class AutoBackupWorker(
         val discovered = MediaDiscoveryScanner.discoverMedia(
             context = applicationContext,
             includeVideos = settings.autoBackupIncludeVideos,
+            allowAllFolders = settings.autoBackupAllFolders,
             allowedBucketIds = settings.autoBackupBucketIds,
             maxResults = 250
         )
@@ -63,6 +64,11 @@ class AutoBackupWorker(
         val completed = vault.withEphemeralKeys { shellKey, dedupKey ->
             for (item in pending) {
                 if (isStopped) break
+                val liveSettings = container.settingsRepository.readCurrent()
+                if (!liveSettings.autoBackupEnabled) break
+                if (!liveSettings.autoBackupAllFolders && !liveSettings.autoBackupBucketIds.contains(item.bucketId)) {
+                    continue
+                }
                 val now = System.currentTimeMillis()
                 val queueId = ClawCrypto.generateUuid()
                 queueDao.upsert(
@@ -241,6 +247,10 @@ class AutoBackupWorker(
                 ExistingWorkPolicy.KEEP,
                 req
             )
+        }
+
+        fun cancelImmediate(context: Context) {
+            WorkManager.getInstance(context).cancelUniqueWork(IMMEDIATE_WORK_NAME)
         }
 
         fun cancelAll(context: Context) {

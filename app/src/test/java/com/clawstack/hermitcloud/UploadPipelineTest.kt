@@ -3,6 +3,7 @@ package com.clawstack.hermitcloud
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.clawstack.hermitcloud.crypto.*
+import com.clawstack.hermitcloud.data.local.SettingsRepository
 import com.clawstack.hermitcloud.data.remote.KtorClientProvider
 import com.clawstack.hermitcloud.data.remote.models.ApiEnvelope
 import com.clawstack.hermitcloud.data.remote.models.UploadThumbResponseDto
@@ -74,5 +75,36 @@ class UploadPipelineTest {
         assertTrue(env.success)
         assertEquals(true, env.data?.thumbReceived)
         assertEquals(48192L, env.data?.bytes)
+    }
+
+    @Test
+    fun autoBackupFolderSelectionDefaultsToEmptyAndClearsAllFoldersWhenBucketToggled() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = SettingsRepository(context)
+        repo.resetAll()
+
+        val initial = repo.readCurrent()
+        assertFalse(initial.autoBackupAllFolders)
+        assertTrue(initial.autoBackupBucketIds.isEmpty())
+
+        // Enabling All Folders persists true
+        repo.setAutoBackupAllFolders(true)
+        assertTrue(repo.readCurrent().autoBackupAllFolders)
+
+        // Selecting a specific folder automatically turns off All Folders
+        repo.toggleAutoBackupBucket("bucket_camera")
+        val singleFolder = repo.readCurrent()
+        assertFalse(singleFolder.autoBackupAllFolders)
+        assertEquals(setOf("bucket_camera"), singleFolder.autoBackupBucketIds)
+
+        // Toggling a second folder keeps both selected
+        repo.toggleAutoBackupBucket("bucket_trip")
+        assertEquals(setOf("bucket_camera", "bucket_trip"), repo.readCurrent().autoBackupBucketIds)
+
+        // Deselecting leaves only the remaining folder and does NOT re-enable All Folders
+        repo.toggleAutoBackupBucket("bucket_camera")
+        val afterDeselect = repo.readCurrent()
+        assertFalse(afterDeselect.autoBackupAllFolders)
+        assertEquals(setOf("bucket_trip"), afterDeselect.autoBackupBucketIds)
     }
 }

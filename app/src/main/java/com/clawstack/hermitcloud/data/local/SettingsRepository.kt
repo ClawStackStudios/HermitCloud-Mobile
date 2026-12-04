@@ -35,6 +35,7 @@ data class AppSettings(
     val autoBackupWifiOnly: Boolean = true,
     val autoBackupChargingOnly: Boolean = false,
     val autoBackupIncludeVideos: Boolean = true,
+    val autoBackupAllFolders: Boolean = false,
     val autoBackupBucketIds: Set<String> = emptySet()
 )
 
@@ -63,6 +64,7 @@ class SettingsRepository(private val context: Context) {
                 autoBackupWifiOnly = prefs[KEY_AUTO_BACKUP_WIFI_ONLY] ?: true,
                 autoBackupChargingOnly = prefs[KEY_AUTO_BACKUP_CHARGING] ?: false,
                 autoBackupIncludeVideos = prefs[KEY_AUTO_BACKUP_INCLUDE_VIDEOS] ?: true,
+                autoBackupAllFolders = prefs[KEY_AUTO_BACKUP_ALL_FOLDERS] ?: false,
                 autoBackupBucketIds = prefs[KEY_AUTO_BACKUP_BUCKET_IDS] ?: emptySet()
             ).also { latestSnapshot = it }
         }
@@ -90,6 +92,7 @@ class SettingsRepository(private val context: Context) {
                 autoBackupWifiOnly = prefs[KEY_AUTO_BACKUP_WIFI_ONLY] ?: true,
                 autoBackupChargingOnly = prefs[KEY_AUTO_BACKUP_CHARGING] ?: false,
                 autoBackupIncludeVideos = prefs[KEY_AUTO_BACKUP_INCLUDE_VIDEOS] ?: true,
+                autoBackupAllFolders = prefs[KEY_AUTO_BACKUP_ALL_FOLDERS] ?: false,
                 autoBackupBucketIds = prefs[KEY_AUTO_BACKUP_BUCKET_IDS] ?: emptySet()
             ).also { latestSnapshot = it }
         }.first()
@@ -138,6 +141,21 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit { it[KEY_AUTO_BACKUP_INCLUDE_VIDEOS] = includeVideos }
     }
 
+    suspend fun setAutoBackupAllFolders(allFolders: Boolean) {
+        context.dataStore.edit { it[KEY_AUTO_BACKUP_ALL_FOLDERS] = allFolders }
+    }
+
+    suspend fun toggleAutoBackupBucket(bucketId: String) {
+        context.dataStore.edit { prefs ->
+            val current = (prefs[KEY_AUTO_BACKUP_BUCKET_IDS] ?: emptySet()).toMutableSet()
+            if (current.contains(bucketId)) current.remove(bucketId) else current.add(bucketId)
+            prefs[KEY_AUTO_BACKUP_BUCKET_IDS] = current
+            if (current.isNotEmpty()) {
+                prefs[KEY_AUTO_BACKUP_ALL_FOLDERS] = false
+            }
+        }
+    }
+
     suspend fun setAutoBackupBucketIds(bucketIds: Set<String>) {
         context.dataStore.edit { it[KEY_AUTO_BACKUP_BUCKET_IDS] = bucketIds }
     }
@@ -155,6 +173,7 @@ class SettingsRepository(private val context: Context) {
         private val KEY_AUTO_BACKUP_WIFI_ONLY = booleanPreferencesKey("auto_backup_wifi_only")
         private val KEY_AUTO_BACKUP_CHARGING = booleanPreferencesKey("auto_backup_charging_only")
         private val KEY_AUTO_BACKUP_INCLUDE_VIDEOS = booleanPreferencesKey("auto_backup_include_videos")
+        private val KEY_AUTO_BACKUP_ALL_FOLDERS = booleanPreferencesKey("auto_backup_all_folders")
         private val KEY_AUTO_BACKUP_BUCKET_IDS = stringSetPreferencesKey("auto_backup_bucket_ids")
     }
 }

@@ -240,7 +240,13 @@ fun SettingsServerBackupScreen(
                 wifiOnly = settings.autoBackupWifiOnly,
                 chargingOnly = settings.autoBackupChargingOnly
             )
-            viewModel.triggerBackupNow(context)
+            if (settings.autoBackupAllFolders || settings.autoBackupBucketIds.isNotEmpty()) {
+                viewModel.triggerBackupNow(context)
+            } else {
+                deviceBuckets = com.clawstack.hermitcloud.data.media.MediaDiscoveryScanner.listDeviceBuckets(context)
+                showFolderDialog = true
+                viewModel.setStatusMessage("Select at least one folder to back up.")
+            }
         } else if (hasPartialOnly) {
             viewModel.setStatusMessage(
                 "Partial photo access granted — select 'Allow all' in App Settings for automatic Camera Roll backup."
@@ -340,7 +346,15 @@ fun SettingsServerBackupScreen(
         if (settings.autoBackupEnabled) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(
-                    onClick = { viewModel.triggerBackupNow(context) },
+                    onClick = {
+                        if (settings.autoBackupAllFolders || settings.autoBackupBucketIds.isNotEmpty()) {
+                            viewModel.triggerBackupNow(context)
+                        } else {
+                            deviceBuckets = com.clawstack.hermitcloud.data.media.MediaDiscoveryScanner.listDeviceBuckets(context)
+                            showFolderDialog = true
+                            viewModel.setStatusMessage("Select at least one folder (or All Device Folders) first.")
+                        }
+                    },
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .weight(1f)
@@ -359,7 +373,12 @@ fun SettingsServerBackupScreen(
                         .heightIn(min = 48.dp)
                 ) {
                     val count = settings.autoBackupBucketIds.size
-                    Text(if (count == 0) "Folders: All" else "Folders ($count)")
+                    val label = when {
+                        settings.autoBackupAllFolders -> "Folders: All"
+                        count == 0 -> "Folders: None"
+                        else -> "Folders ($count)"
+                    }
+                    Text(label)
                 }
             }
 
@@ -389,46 +408,12 @@ fun SettingsServerBackupScreen(
     }
 
     if (showFolderDialog) {
-        AlertDialog(
-            onDismissRequest = { showFolderDialog = false },
-            title = { Text("Select Backup Folders") },
-            text = {
-                if (deviceBuckets.isEmpty()) {
-                    Text("No local media folders detected yet.")
-                } else {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.verticalScroll(rememberScrollState())
-                    ) {
-                        Text(
-                            text = "Leave all unchecked to back up all device folders.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary
-                        )
-                        for (bucket in deviceBuckets.take(20)) {
-                            val checked = settings.autoBackupBucketIds.contains(bucket.bucketId)
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { viewModel.toggleAutoBackupBucket(bucket.bucketId) }
-                            ) {
-                                Checkbox(
-                                    checked = checked,
-                                    onCheckedChange = { viewModel.toggleAutoBackupBucket(bucket.bucketId) }
-                                )
-                                Text(
-                                    text = "${bucket.bucketName} (${bucket.itemCount})",
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showFolderDialog = false }) { Text("Done") }
-            }
+        BackupFolderPickerDialog(
+            context = context,
+            settings = settings,
+            deviceBuckets = deviceBuckets,
+            viewModel = viewModel,
+            onDismiss = { showFolderDialog = false }
         )
     }
 }

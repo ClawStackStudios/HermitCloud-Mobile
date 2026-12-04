@@ -166,11 +166,17 @@ class SettingsViewModel(
         }
     }
 
-    fun toggleAutoBackupBucket(bucketId: String) {
+    fun toggleAutoBackupBucket(context: Context, bucketId: String) {
         viewModelScope.launch {
-            val current = appSettings.value.autoBackupBucketIds.toMutableSet()
-            if (current.contains(bucketId)) current.remove(bucketId) else current.add(bucketId)
-            container.settingsRepository.setAutoBackupBucketIds(current)
+            container.settingsRepository.toggleAutoBackupBucket(bucketId)
+            AutoBackupWorker.cancelImmediate(context)
+        }
+    }
+
+    fun setAutoBackupAllFolders(context: Context, allFolders: Boolean) {
+        viewModelScope.launch {
+            container.settingsRepository.setAutoBackupAllFolders(allFolders)
+            AutoBackupWorker.cancelImmediate(context)
         }
     }
 

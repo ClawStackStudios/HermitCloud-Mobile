@@ -30,9 +30,13 @@ object MediaDiscoveryScanner {
     fun discoverMedia(
         context: Context,
         includeVideos: Boolean,
+        allowAllFolders: Boolean,
         allowedBucketIds: Set<String>,
         maxResults: Int = 500
     ): List<DiscoveredMediaItem> {
+        if (!allowAllFolders && allowedBucketIds.isEmpty()) {
+            return emptyList()
+        }
         val results = ArrayList<DiscoveredMediaItem>()
         val settleCutoffSec = (System.currentTimeMillis() / 1000L) - 5L
 
@@ -41,6 +45,7 @@ object MediaDiscoveryScanner {
             collectionUri = MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
             keyPrefix = "img",
             settleCutoffSec = settleCutoffSec,
+            allowAllFolders = allowAllFolders,
             allowedBucketIds = allowedBucketIds,
             limit = maxResults,
             out = results
@@ -52,6 +57,7 @@ object MediaDiscoveryScanner {
                 collectionUri = MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
                 keyPrefix = "vid",
                 settleCutoffSec = settleCutoffSec,
+                allowAllFolders = allowAllFolders,
                 allowedBucketIds = allowedBucketIds,
                 limit = maxResults - results.size,
                 out = results
@@ -96,6 +102,7 @@ object MediaDiscoveryScanner {
         collectionUri: Uri,
         keyPrefix: String,
         settleCutoffSec: Long,
+        allowAllFolders: Boolean,
         allowedBucketIds: Set<String>,
         limit: Int,
         out: MutableList<DiscoveredMediaItem>
@@ -139,7 +146,7 @@ object MediaDiscoveryScanner {
                 while (cursor.moveToNext() && collected < limit) {
                     val bucketId = if (bIdCol >= 0 && !cursor.isNull(bIdCol)) cursor.getString(bIdCol) else ""
                     val bucketName = if (bNameCol >= 0 && !cursor.isNull(bNameCol)) cursor.getString(bNameCol) else ""
-                    if (allowedBucketIds.isNotEmpty() && !allowedBucketIds.contains(bucketId)) {
+                    if (!allowAllFolders && !allowedBucketIds.contains(bucketId)) {
                         continue
                     }
                     val id = cursor.getLong(idCol)
