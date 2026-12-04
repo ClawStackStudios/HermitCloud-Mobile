@@ -86,7 +86,7 @@ class EncryptedDeviceVault(private val context: Context) {
      * without mutating `inMemoryShellKey` or disturbing `VaultLockManager` lock state.
      * Both copies are zeroized unconditionally in `finally`.
      */
-    inline fun <T> withEphemeralKeys(block: (shellKey: ByteArray, dedupKey: ByteArray) -> T): T? {
+    suspend fun <T> withEphemeralKeys(block: suspend (shellKey: ByteArray, dedupKey: ByteArray) -> T): T? {
         val rawShell = prefs.getString(KEY_SHELL_KEY, null) ?: return null
         val rawDedup = prefs.getString(KEY_DEDUP_KEY, null) ?: return null
         val shellCopy = try {

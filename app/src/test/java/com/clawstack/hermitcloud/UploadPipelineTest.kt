@@ -6,6 +6,7 @@ import com.clawstack.hermitcloud.crypto.*
 import com.clawstack.hermitcloud.data.remote.KtorClientProvider
 import com.clawstack.hermitcloud.data.remote.models.ApiEnvelope
 import com.clawstack.hermitcloud.data.remote.models.UploadThumbResponseDto
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,7 +34,7 @@ class UploadPipelineTest {
     }
 
     @Test
-    fun ephemeralKeyLeaseSurvivesForegroundLockZeroizationAndPickerSuppressionWorksOnce() {
+    fun ephemeralKeyLeaseSurvivesForegroundLockZeroizationAndPickerSuppressionWorksOnce() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val vault = EncryptedDeviceVault(context)
         vault.panicWipeAll()

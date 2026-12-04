@@ -7,6 +7,7 @@ import com.clawstack.hermitcloud.data.local.HermitCloudDatabase
 import com.clawstack.hermitcloud.data.local.SettingsRepository
 import com.clawstack.hermitcloud.data.local.ThumbnailCacheManager
 import com.clawstack.hermitcloud.data.remote.HermitCloudApiClient
+import com.clawstack.hermitcloud.data.repository.AutoBackupWorker
 import com.clawstack.hermitcloud.data.repository.MediaUploadManager
 import com.clawstack.hermitcloud.data.repository.VaultRepository
 import kotlinx.coroutines.flow.MutableStateFlow
