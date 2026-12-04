@@ -250,6 +250,10 @@ fun SettingsServerBackupScreen(
         }
     }
 
+    val workInfos by androidx.work.WorkManager.getInstance(context)
+        .getWorkInfosForUniqueWorkFlow(com.clawstack.hermitcloud.data.repository.AutoBackupWorker.IMMEDIATE_WORK_NAME)
+        .collectAsState(initial = emptyList())
+
     SettingsSubPageScaffold(title = "Server & Auto-Backup", onBackClick = onBackClick) {
         Column(
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -271,6 +275,19 @@ fun SettingsServerBackupScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textSecondary
             )
+            val activeWork = workInfos.firstOrNull()
+            if (activeWork != null) {
+                val done = activeWork.progress.getInt(com.clawstack.hermitcloud.data.repository.AutoBackupWorker.KEY_DONE, 0)
+                val total = activeWork.progress.getInt(com.clawstack.hermitcloud.data.repository.AutoBackupWorker.KEY_TOTAL, 0)
+                val label = when {
+                    activeWork.state == androidx.work.WorkInfo.State.RUNNING && total > 0 ->
+                        "Syncing: $done / $total encrypted"
+                    activeWork.state == androidx.work.WorkInfo.State.RUNNING -> "Scanning Camera Roll…"
+                    activeWork.state == androidx.work.WorkInfo.State.ENQUEUED -> "Waiting for network/battery constraints…"
+                    else -> "Status: ${activeWork.state.name}"
+                }
+                Text(label, style = MaterialTheme.typography.labelSmall, color = colors.primaryAccent)
+            }
         }
 
         if (!state.statusMessage.isNullOrBlank()) {

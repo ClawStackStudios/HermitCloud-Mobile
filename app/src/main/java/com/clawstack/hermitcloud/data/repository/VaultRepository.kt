@@ -56,6 +56,11 @@ class VaultRepository(
     fun decodeTags(tagsJson: String): List<String> =
         runCatching { json.decodeFromString<List<String>>(tagsJson) }.getOrDefault(emptyList())
 
+    suspend fun upsertSyncedAsset(dto: AssetDto) = withContext(Dispatchers.IO) {
+        val ownerUuid = deviceVault.getOwnerUuid() ?: return@withContext
+        database.assetDao().upsertAll(listOf(dto.toEntity(ownerUuid)))
+    }
+
     suspend fun syncVault(): Result<TimelineSummaryDto> = withContext(Dispatchers.IO) {
         val ownerUuid = deviceVault.getOwnerUuid()
             ?: return@withContext Result.failure(IllegalStateException("No active owner session"))
@@ -63,9 +68,16 @@ class VaultRepository(
         syncMutex.withLock {
             runCatching {
                 val hierarchy = apiClient.getTimelineHierarchy()
-                val library = apiClient.listAssets(view = "library", limit = 1000)
-                val archived = apiClient.listAssets(view = "archive", limit = 300)
-                val trashed = apiClient.listAssets(view = "trash", limit = 300)
+                val library = ArrayList<AssetDto>()
+                var offset = 0
+                while (true) {
+                    val page = apiClient.listAssets(view = "library", limit = 500, offset = offset)
+                    library.addAll(page)
+                    if (page.size < 500) break
+                    offset += page.size
+                }
+                val archived = apiClient.listAssets(view = "archive", limit = 500)
+                val trashed = apiClient.listAssets(view = "trash", limit = 500)
                 val allDtos = (library + archived + trashed).distinctBy { it.id }
 
                 val mapped = allDtos.map { it.toEntity(ownerUuid) }

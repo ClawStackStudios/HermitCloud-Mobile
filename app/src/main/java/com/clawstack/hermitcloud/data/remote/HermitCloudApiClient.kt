@@ -195,12 +195,14 @@ class HermitCloudApiClient(
         camera: String? = null,
         tag: String? = null,
         query: String? = null,
-        limit: Int = 500
-    ): List<AssetDto> {
+        limit: Int = 500,
+        offset: Int = 0
+    ): List<AssetDto> = withAuthRetry {
         val res = clientFor().get("api/assets") {
             attachBearer()
             parameter("view", view)
             parameter("limit", limit)
+            if (offset > 0) parameter("offset", offset)
             if (year != null) parameter("year", year)
             if (month != null) parameter("month", month)
             if (day != null) parameter("day", day)
@@ -209,7 +211,7 @@ class HermitCloudApiClient(
             if (!tag.isNullOrBlank()) parameter("tag", tag)
             if (!query.isNullOrBlank()) parameter("q", query)
         }
-        return unwrapEnvelope<AssetsListDto>(res).assets
+        unwrapEnvelope<AssetsListDto>(res).assets
     }
 
     suspend fun batchAssets(ids: List<String>, action: String, tag: String? = null) {

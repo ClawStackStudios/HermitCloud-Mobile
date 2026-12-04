@@ -78,15 +78,49 @@ data class AlbumEntity(
     val updatedAt: String
 )
 
-@Entity(tableName = "backed_up_media")
+@Entity(
+    tableName = "backed_up_media",
+    primaryKeys = ["owner_uuid", "media_store_key"]
+)
 data class BackedUpMediaEntity(
-    @PrimaryKey
     @ColumnInfo(name = "media_store_key")
     val mediaStoreKey: String,
     @ColumnInfo(name = "owner_uuid")
     val ownerUuid: String,
     @ColumnInfo(name = "dedup_hmac")
     val dedupHmac: String,
+    @ColumnInfo(name = "date_modified_sec")
+    val dateModifiedSec: Long = 0L,
     @ColumnInfo(name = "backed_up_at_ms")
     val backedUpAtMs: Long
+)
+
+@Entity(
+    tableName = "upload_queue",
+    indices = [Index(value = ["owner_uuid", "state", "created_at_ms"])]
+)
+data class UploadQueueEntity(
+    @PrimaryKey
+    val id: String,
+    @ColumnInfo(name = "owner_uuid")
+    val ownerUuid: String,
+    @ColumnInfo(name = "source_uri")
+    val sourceUri: String,
+    @ColumnInfo(name = "media_store_key")
+    val mediaStoreKey: String?,
+    @ColumnInfo(name = "source_kind")
+    val sourceKind: String, // "manual" | "auto"
+    val state: String, // "pending" | "uploading" | "completed" | "duplicate" | "failed_retryable" | "failed_terminal"
+    @ColumnInfo(name = "dedup_hmac")
+    val dedupHmac: String? = null,
+    @ColumnInfo(name = "upload_id")
+    val uploadId: String? = null,
+    @ColumnInfo(name = "attempt_count")
+    val attemptCount: Int = 0,
+    @ColumnInfo(name = "last_error")
+    val lastError: String? = null,
+    @ColumnInfo(name = "created_at_ms")
+    val createdAtMs: Long,
+    @ColumnInfo(name = "updated_at_ms")
+    val updatedAtMs: Long
 )

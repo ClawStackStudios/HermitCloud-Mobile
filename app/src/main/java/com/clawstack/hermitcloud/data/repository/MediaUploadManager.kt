@@ -199,6 +199,7 @@ class MediaUploadManager(
                     )
                 )
                 activeUploadId = null
+                complete.asset?.let { vaultRepository.upsertSyncedAsset(it) }
                 if (complete.duplicate) {
                     updateJob(UploadJobState(jobId, inspected.fileName, "duplicate", 100))
                     UploadOutcome.Duplicate(dedupHmac)

@@ -5,12 +5,16 @@ import android.util.Log
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.clawstack.hermitcloud.data.local.dao.AlbumDao
 import com.clawstack.hermitcloud.data.local.dao.AssetDao
 import com.clawstack.hermitcloud.data.local.dao.BackedUpMediaDao
+import com.clawstack.hermitcloud.data.local.dao.UploadQueueDao
 import com.clawstack.hermitcloud.data.local.entities.AlbumEntity
 import com.clawstack.hermitcloud.data.local.entities.AssetEntity
 import com.clawstack.hermitcloud.data.local.entities.BackedUpMediaEntity
+import com.clawstack.hermitcloud.data.local.entities.UploadQueueEntity
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 /**
@@ -21,19 +25,70 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
     entities = [
         AssetEntity::class,
         AlbumEntity::class,
-        BackedUpMediaEntity::class
+        BackedUpMediaEntity::class,
+        UploadQueueEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class HermitCloudDatabase : RoomDatabase() {
     abstract fun assetDao(): AssetDao
     abstract fun albumDao(): AlbumDao
     abstract fun backedUpMediaDao(): BackedUpMediaDao
+    abstract fun uploadQueueDao(): UploadQueueDao
 
     companion object {
         const val DB_NAME = "hermitcloud_encrypted.db"
         private const val TAG = "HermitCloudDatabase"
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS backed_up_media_v2 (
+                        media_store_key TEXT NOT NULL,
+                        owner_uuid TEXT NOT NULL,
+                        dedup_hmac TEXT NOT NULL,
+                        date_modified_sec INTEGER NOT NULL DEFAULT 0,
+                        backed_up_at_ms INTEGER NOT NULL,
+                        PRIMARY KEY(owner_uuid, media_store_key)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT OR REPLACE INTO backed_up_media_v2
+                    (media_store_key, owner_uuid, dedup_hmac, date_modified_sec, backed_up_at_ms)
+                    SELECT media_store_key, owner_uuid, dedup_hmac, 0, backed_up_at_ms
+                    FROM backed_up_media
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE backed_up_media")
+                db.execSQL("ALTER TABLE backed_up_media_v2 RENAME TO backed_up_media")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS upload_queue (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        owner_uuid TEXT NOT NULL,
+                        source_uri TEXT NOT NULL,
+                        media_store_key TEXT,
+                        source_kind TEXT NOT NULL,
+                        state TEXT NOT NULL,
+                        dedup_hmac TEXT,
+                        upload_id TEXT,
+                        attempt_count INTEGER NOT NULL,
+                        last_error TEXT,
+                        created_at_ms INTEGER NOT NULL,
+                        updated_at_ms INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_upload_queue_owner_uuid_state_created_at_ms ON upload_queue(owner_uuid, state, created_at_ms)"
+                )
+            }
+        }
 
         @Volatile
         private var instance: HermitCloudDatabase? = null
@@ -56,6 +111,7 @@ abstract class HermitCloudDatabase : RoomDatabase() {
 
         fun getInMemoryDatabase(context: Context): HermitCloudDatabase {
             return Room.inMemoryDatabaseBuilder(context, HermitCloudDatabase::class.java)
+                .addMigrations(MIGRATION_1_2)
                 .allowMainThreadQueries()
                 .build()
         }
@@ -65,7 +121,9 @@ abstract class HermitCloudDatabase : RoomDatabase() {
                 context,
                 HermitCloudDatabase::class.java,
                 DB_NAME
-            ).fallbackToDestructiveMigration(true)
+            )
+                .addMigrations(MIGRATION_1_2)
+                .fallbackToDestructiveMigration(true)
 
             if (!isRobolectric() && passphraseBytes.isNotEmpty()) {
                 try {

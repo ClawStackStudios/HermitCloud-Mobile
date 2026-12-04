@@ -7,6 +7,7 @@ import androidx.room.Query
 import com.clawstack.hermitcloud.data.local.entities.AlbumEntity
 import com.clawstack.hermitcloud.data.local.entities.AssetEntity
 import com.clawstack.hermitcloud.data.local.entities.BackedUpMediaEntity
+import com.clawstack.hermitcloud.data.local.entities.UploadQueueEntity
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -85,4 +86,26 @@ interface BackedUpMediaDao {
 
     @Query("SELECT COUNT(*) FROM backed_up_media WHERE owner_uuid = :ownerUuid")
     suspend fun countBackedUp(ownerUuid: String): Int
+}
+
+@Dao
+interface UploadQueueDao {
+    @Query("SELECT COUNT(*) FROM upload_queue WHERE owner_uuid = :ownerUuid AND state IN ('pending', 'uploading', 'failed_retryable')")
+    fun observePendingCount(ownerUuid: String): Flow<Int>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: UploadQueueEntity)
+
+    @Query("UPDATE upload_queue SET state = :state, dedup_hmac = COALESCE(:dedupHmac, dedup_hmac), upload_id = COALESCE(:uploadId, upload_id), last_error = :lastError, updated_at_ms = :updatedAtMs WHERE id = :id")
+    suspend fun updateProgress(
+        id: String,
+        state: String,
+        dedupHmac: String? = null,
+        uploadId: String? = null,
+        lastError: String? = null,
+        updatedAtMs: Long = System.currentTimeMillis()
+    )
+
+    @Query("DELETE FROM upload_queue WHERE owner_uuid = :ownerUuid")
+    suspend fun deleteAllForOwner(ownerUuid: String)
 }

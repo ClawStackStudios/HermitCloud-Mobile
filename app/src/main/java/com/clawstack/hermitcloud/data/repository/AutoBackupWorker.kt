@@ -1,9 +1,16 @@
 package com.clawstack.hermitcloud.data.repository
 
 import android.content.Context
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.provider.MediaStore
+import androidx.core.app.NotificationCompat
 import androidx.work.*
 import com.clawstack.hermitcloud.HermitCloudApp
+import com.clawstack.hermitcloud.R
+import com.clawstack.hermitcloud.crypto.ClawCrypto
 import com.clawstack.hermitcloud.data.local.entities.BackedUpMediaEntity
+import com.clawstack.hermitcloud.data.local.entities.UploadQueueEntity
 import com.clawstack.hermitcloud.data.media.MediaDiscoveryScanner
 import java.util.concurrent.TimeUnit
 
@@ -12,7 +19,8 @@ import java.util.concurrent.TimeUnit
  * - Reads DataStore directly (`readCurrent()`) so cold background starts never no-op.
  * - Uses isolated `withEphemeralKeys` so foreground UI `VaultLockManager` state is untouched.
  * - Discovers BOTH Images & Videos with `IS_PENDING = 0` and `IS_TRASHED = 0`.
- * - Marks `backed_up_media` ONLY on confirmed `Uploaded` or `Duplicate` outcomes.
+ * - Tracks `upload_queue` + marks `backed_up_media` ONLY on confirmed `Uploaded` / `Duplicate`.
+ * - Promotes to `dataSync` ForegroundService (guarded) + re-arms reactive `ContentUriTriggers`.
  */
 class AutoBackupWorker(
     appContext: Context,
@@ -36,18 +44,39 @@ class AutoBackupWorker(
             allowedBucketIds = settings.autoBackupBucketIds,
             maxResults = 250
         )
-        if (discovered.isEmpty()) {
+
+        val dao = container.database.backedUpMediaDao()
+        val queueDao = container.database.uploadQueueDao()
+        val pending = discovered.filter { !dao.isBackedUp(ownerUuid, it.mediaStoreKey) }
+
+        if (pending.isEmpty()) {
+            scheduleContentUriObserver(applicationContext, enabled = true, wifiOnly = settings.autoBackupWifiOnly)
             return Result.success()
         }
 
-        val dao = container.database.backedUpMediaDao()
-        var uploadedCount = 0
+        runCatching { setForeground(createForegroundInfo(0, pending.size)) }
+        setProgress(workDataOf(KEY_DONE to 0, KEY_TOTAL to pending.size))
+
+        var processed = 0
         var retryNeeded = false
 
         val completed = vault.withEphemeralKeys { shellKey, dedupKey ->
-            for (item in discovered) {
+            for (item in pending) {
                 if (isStopped) break
-                if (dao.isBackedUp(ownerUuid, item.mediaStoreKey)) continue
+                val now = System.currentTimeMillis()
+                val queueId = ClawCrypto.generateUuid()
+                queueDao.upsert(
+                    UploadQueueEntity(
+                        id = queueId,
+                        ownerUuid = ownerUuid,
+                        sourceUri = item.uri.toString(),
+                        mediaStoreKey = item.mediaStoreKey,
+                        sourceKind = "auto",
+                        state = "uploading",
+                        createdAtMs = now,
+                        updatedAtMs = now
+                    )
+                )
 
                 when (
                     val outcome = container.mediaUploadManager.uploadSingleUri(
@@ -58,40 +87,47 @@ class AutoBackupWorker(
                     )
                 ) {
                     is UploadOutcome.Uploaded -> {
-                        uploadedCount += 1
+                        queueDao.updateProgress(queueId, state = "completed", dedupHmac = outcome.dedupHmac)
                         dao.markBackedUp(
                             BackedUpMediaEntity(
                                 mediaStoreKey = item.mediaStoreKey,
                                 ownerUuid = ownerUuid,
                                 dedupHmac = outcome.dedupHmac,
+                                dateModifiedSec = item.dateModifiedSec,
                                 backedUpAtMs = System.currentTimeMillis()
                             )
                         )
                     }
                     is UploadOutcome.Duplicate -> {
+                        queueDao.updateProgress(queueId, state = "duplicate", dedupHmac = outcome.dedupHmac)
                         dao.markBackedUp(
                             BackedUpMediaEntity(
                                 mediaStoreKey = item.mediaStoreKey,
                                 ownerUuid = ownerUuid,
                                 dedupHmac = outcome.dedupHmac,
+                                dateModifiedSec = item.dateModifiedSec,
                                 backedUpAtMs = System.currentTimeMillis()
                             )
                         )
                     }
                     is UploadOutcome.Failed -> {
+                        queueDao.updateProgress(queueId, state = "failed_retryable", lastError = outcome.errorMessage)
                         retryNeeded = true
                     }
                 }
+
+                processed += 1
+                setProgress(workDataOf(KEY_DONE to processed, KEY_TOTAL to pending.size))
+                runCatching { setForeground(createForegroundInfo(processed, pending.size)) }
             }
             true
         }
 
+        // Re-arm reactive ContentUriTriggers observer so new captures trigger automatically
+        scheduleContentUriObserver(applicationContext, enabled = true, wifiOnly = settings.autoBackupWifiOnly)
+
         if (completed == null) {
             return if (runAttemptCount >= 4) Result.failure() else Result.retry()
-        }
-
-        if (uploadedCount > 0) {
-            runCatching { container.vaultRepository.syncVault() }
         }
 
         return if (retryNeeded && runAttemptCount < 4) {
@@ -101,9 +137,34 @@ class AutoBackupWorker(
         }
     }
 
+    private fun createForegroundInfo(done: Int, total: Int): ForegroundInfo {
+        val notification = NotificationCompat.Builder(applicationContext, HermitCloudApp.BACKUP_CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("HermitCloud Encrypted Backup")
+            .setContentText("Encrypting & uploading $done of $total media item(s)…")
+            .setProgress(total.coerceAtLeast(1), done, false)
+            .setOngoing(true)
+            .setSilent(true)
+            .build()
+
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+        } else {
+            ForegroundInfo(NOTIFICATION_ID, notification)
+        }
+    }
+
     companion object {
-        private const val PERIODIC_WORK_NAME = "hermitcloud_camera_autobackup"
-        private const val IMMEDIATE_WORK_NAME = "hermitcloud_camera_autobackup_now"
+        const val PERIODIC_WORK_NAME = "hermitcloud_camera_autobackup"
+        const val IMMEDIATE_WORK_NAME = "hermitcloud_camera_autobackup_now"
+        const val CONTENT_URI_WORK_NAME = "hermitcloud_camera_content_observer"
+        const val KEY_DONE = "done"
+        const val KEY_TOTAL = "total"
+        private const val NOTIFICATION_ID = 6767
 
         fun syncSchedule(
             context: Context,
@@ -113,8 +174,7 @@ class AutoBackupWorker(
         ) {
             val wm = WorkManager.getInstance(context)
             if (!enabled) {
-                wm.cancelUniqueWork(PERIODIC_WORK_NAME)
-                wm.cancelUniqueWork(IMMEDIATE_WORK_NAME)
+                cancelAll(context)
                 return
             }
             val constraints = Constraints.Builder()
@@ -131,6 +191,37 @@ class AutoBackupWorker(
             wm.enqueueUniquePeriodicWork(
                 PERIODIC_WORK_NAME,
                 ExistingPeriodicWorkPolicy.UPDATE,
+                req
+            )
+            scheduleContentUriObserver(context, enabled = true, wifiOnly = wifiOnly)
+        }
+
+        fun scheduleContentUriObserver(context: Context, enabled: Boolean, wifiOnly: Boolean) {
+            val wm = WorkManager.getInstance(context)
+            if (!enabled) {
+                wm.cancelUniqueWork(CONTENT_URI_WORK_NAME)
+                return
+            }
+            val constraintsBuilder = Constraints.Builder()
+                .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
+                .setRequiresBatteryNotLow(true)
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                constraintsBuilder
+                    .addContentUriTrigger(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true)
+                    .addContentUriTrigger(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true)
+                    .setTriggerContentUpdateDelay(15, TimeUnit.SECONDS)
+                    .setTriggerContentMaxDelay(5, TimeUnit.MINUTES)
+            }
+
+            val req = OneTimeWorkRequestBuilder<AutoBackupWorker>()
+                .setConstraints(constraintsBuilder.build())
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                .build()
+
+            wm.enqueueUniqueWork(
+                CONTENT_URI_WORK_NAME,
+                ExistingWorkPolicy.REPLACE,
                 req
             )
         }
@@ -156,6 +247,7 @@ class AutoBackupWorker(
             val wm = WorkManager.getInstance(context)
             wm.cancelUniqueWork(PERIODIC_WORK_NAME)
             wm.cancelUniqueWork(IMMEDIATE_WORK_NAME)
+            wm.cancelUniqueWork(CONTENT_URI_WORK_NAME)
         }
     }
 }
