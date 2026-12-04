@@ -125,6 +125,17 @@ class VaultRepository(
         }
     }
 
+    suspend fun permanentlyDeleteAsset(assetId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            apiClient.deleteAsset(assetId, permanent = true)
+            val owner = deviceVault.getOwnerUuid()
+            if (owner != null) {
+                database.assetDao().deleteById(owner, assetId)
+            }
+            Unit
+        }
+    }
+
     suspend fun loadFullPhotoBitmap(asset: AssetEntity): Bitmap? = withContext(Dispatchers.IO) {
         val shellKey = deviceVault.getUnlockedShellKey() ?: return@withContext null
         val origBlobId = asset.origBlobId ?: return@withContext null

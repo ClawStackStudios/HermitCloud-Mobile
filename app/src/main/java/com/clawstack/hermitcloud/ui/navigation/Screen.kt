@@ -11,6 +11,7 @@ sealed class Screen(val route: String) {
     data object Lightbox : Screen("lightbox/{assetId}") {
         fun createRoute(assetId: String): String = "lightbox/$assetId"
     }
+    data object TrashBin : Screen("trash_bin")
     data object Settings : Screen("settings")
     data object SettingsProfile : Screen("settings/profile")
     data object SettingsAppearance : Screen("settings/appearance")

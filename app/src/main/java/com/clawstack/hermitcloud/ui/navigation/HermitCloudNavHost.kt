@@ -21,6 +21,7 @@ import com.clawstack.hermitcloud.ui.screens.lightbox.LightboxScreen
 import com.clawstack.hermitcloud.ui.screens.settings.*
 import com.clawstack.hermitcloud.ui.screens.timeline.PhotosTimelineScreen
 import com.clawstack.hermitcloud.ui.screens.timeline.TimelineViewModel
+import com.clawstack.hermitcloud.ui.screens.trash.TrashBinScreen
 
 @Composable
 fun HermitCloudNavHost(
@@ -87,7 +88,18 @@ fun HermitCloudNavHost(
                 container = container,
                 onOpenAlbum = { albumId ->
                     navController.navigate(Screen.AlbumDetail.createRoute(albumId))
+                },
+                onOpenTrash = {
+                    navController.navigate(Screen.TrashBin.route)
                 }
+            )
+        }
+
+        composable(Screen.TrashBin.route) {
+            TrashBinScreen(
+                container = container,
+                compactGrid = appSettings.compactGrid,
+                onBackClick = { navController.popBackStack() }
             )
         }
 
@@ -163,7 +175,11 @@ fun HermitCloudNavHost(
             val vm: SettingsViewModel = viewModel(
                 factory = simpleFactory { SettingsViewModel(container) }
             )
-            SettingsServerBackupScreen(viewModel = vm, onBackClick = { navController.popBackStack() })
+            SettingsServerBackupScreen(
+                viewModel = vm,
+                onBackClick = { navController.popBackStack() },
+                onOpenTrash = { navController.navigate(Screen.TrashBin.route) }
+            )
         }
 
         composable(Screen.SettingsLobsterKeys.route) {

@@ -22,7 +22,9 @@ import com.clawstack.hermitcloud.ui.theme.LocalHermitColors
 @Composable
 fun TrashRetentionCard(
     retentionDays: Int,
-    onSelectDays: (Int) -> Unit
+    onSelectDays: (Int) -> Unit,
+    trashCount: Int = 0,
+    onOpenTrash: (() -> Unit)? = null
 ) {
     val colors = LocalHermitColors.current
     Column(
@@ -57,6 +59,15 @@ fun TrashRetentionCard(
                     label = { Text("$days days") },
                     modifier = Modifier.weight(1f)
                 )
+            }
+        }
+        if (onOpenTrash != null) {
+            OutlinedButton(
+                onClick = onOpenTrash,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (trashCount > 0) "Open Trash Bin ($trashCount)" else "Open Trash Bin")
             }
         }
     }

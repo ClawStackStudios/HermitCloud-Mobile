@@ -208,10 +208,12 @@ fun SettingsAppearanceScreen(
 @Composable
 fun SettingsServerBackupScreen(
     viewModel: SettingsViewModel,
-    onBackClick: () -> Unit
+    onBackClick: () -> Unit,
+    onOpenTrash: () -> Unit = {}
 ) {
     val settings by viewModel.appSettings.collectAsState()
     val state by viewModel.uiState.collectAsState()
+    val trashed by viewModel.container.vaultRepository.observeTrashedAssets().collectAsState(initial = emptyList())
     val colors = LocalHermitColors.current
     val context = LocalContext.current
 
@@ -408,7 +410,9 @@ fun SettingsServerBackupScreen(
 
         TrashRetentionCard(
             retentionDays = settings.trashRetentionDays,
-            onSelectDays = { viewModel.setTrashRetentionDays(it) }
+            onSelectDays = { viewModel.setTrashRetentionDays(it) },
+            trashCount = trashed.size,
+            onOpenTrash = onOpenTrash
         )
     }
 

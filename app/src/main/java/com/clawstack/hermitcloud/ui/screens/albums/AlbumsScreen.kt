@@ -28,11 +28,16 @@ import kotlinx.coroutines.launch
 @Composable
 fun AlbumsScreen(
     container: AppContainer,
-    onOpenAlbum: (String) -> Unit
+    onOpenAlbum: (String) -> Unit,
+    onOpenTrash: () -> Unit
 ) {
     val colors = LocalHermitColors.current
     val scope = rememberCoroutineScope()
     val albums by container.vaultRepository.observeAlbums().collectAsState(initial = emptyList())
+    val trashed by container.vaultRepository.observeTrashedAssets().collectAsState(initial = emptyList())
+    val appSettings by container.settingsRepository.settingsFlow.collectAsState(
+        initial = container.settingsRepository.latestSnapshot
+    )
 
     var showSharesTab by remember { mutableStateOf(false) }
     var shares by remember { mutableStateOf<List<ShareRecordDto>>(emptyList()) }
@@ -89,13 +94,52 @@ fun AlbumsScreen(
                         color = colors.textMain
                     )
                     Text(
-                        text = "Virtual collections & zero-knowledge #fragment links",
+                        text = "Virtual collections, Trash Bin & zero-knowledge #fragment links",
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.textSecondary
                     )
                 }
             }
             HorizontalDivider(thickness = 1.dp, color = colors.borderSubtle)
+
+            // Prominent Quick-Access Trash Bin Card (Google Photos / Immich Library pattern)
+            val trashShape = RoundedCornerShape(14.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)
+                    .clip(trashShape)
+                    .background(colors.bgSurface)
+                    .border(1.dp, colors.borderSubtle, trashShape)
+                    .clickable(onClick = onOpenTrash)
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Delete,
+                    contentDescription = "Trash Bin",
+                    tint = if (trashed.isNotEmpty()) colors.danger else colors.textSecondary
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (trashed.isNotEmpty()) "Trash Bin (${trashed.size})" else "Trash Bin",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textMain
+                    )
+                    Text(
+                        text = "Server-only quarantine · Auto-purges after ${appSettings.trashRetentionDays} days",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Default.ChevronRight,
+                    contentDescription = null,
+                    tint = colors.textMuted
+                )
+            }
 
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
