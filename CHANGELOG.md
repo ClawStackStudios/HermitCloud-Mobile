@@ -2,6 +2,12 @@
 
 All notable changes to **HermitCloud Mobile** are documented in this file.
 
+## [0.0.0.4] — 2026-12-04 (Build 4)
+
+### Added
+- **Dedicated Full-Screen Trash Bin (`TrashBinScreen`)**: Accessible 1 tap from the new prominent **Trash Bin (N)** utility card at the top of **Albums** and via **Open Trash Bin** inside **Settings → Server & Auto-Backup**.
+- **Trash Recovery & Countdown UX**: Per-item `Nd left` auto-purge countdown badges, inline `30d / 60d / 90d` server-synced retention chips, **Restore All**, **Empty Trash**, single-item **Restore / Delete Forever** dialog on tap, and multi-select restore on long-press (local device photos are never deleted).
+
 ## [0.0.0.3] — 2026-12-04 (Build 3)
 
 ### Fixed
