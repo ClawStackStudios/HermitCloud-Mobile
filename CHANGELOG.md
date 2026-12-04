@@ -2,6 +2,15 @@
 
 All notable changes to **HermitCloud Mobile** are documented in this file.
 
+## [0.0.0.3] — 2026-12-04 (Build 3)
+
+### Fixed
+- **Strict Device Folder Respect for Auto-Backup**: Added explicit `autoBackupAllFolders` flag (default `false`) so enabling Auto-Backup never uploads unselected folders on the device. Tapping **Auto-Backup** or **Back Up Now** with zero folders selected now opens the folder picker (`Folders: None`) instead of starting a full-device upload.
+- **Atomic Folder Selection & Live Worker Enforcement**: `SettingsRepository.toggleAutoBackupBucket` now updates DataStore atomically (clearing `autoBackupAllFolders` when a specific folder is chosen), cancels in-flight immediate backup runs on folder changes, and `AutoBackupWorker` re-checks live folder settings before each item.
+
+### Added
+- **Server-Only Trash Bin & 30 / 60 / 90 Day Retention**: Deleting photos in HermitCloud never deletes local device files — only server vault copies move to **Explore → Trash**. Added `TrashRetentionCard` (`30`, `60`, `90` days) in `Settings → Server & Auto-Backup` synced via `GET /api/auth/me` & `PATCH /api/auth/profile`, plus an explicit device-safety & retention banner in the Trash tab.
+
 ## [0.0.0.2] — 2026-12-03 (Build 2)
 
 ### Fixed

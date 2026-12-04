@@ -4,7 +4,7 @@
   <p><strong>Sovereign, Zero-Knowledge Chronological Photo & Video Vault for Android — Zero ML</strong></p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v0.0.0.2%20(Build%202)-06B6D4?style=flat-square" alt="Version v0.0.0.2 (Build 2)" />
+    <img src="https://img.shields.io/badge/version-v0.0.0.3%20(Build%203)-06B6D4?style=flat-square" alt="Version v0.0.0.3 (Build 3)" />
     <img src="https://img.shields.io/badge/platform-Android%207.0%2B%20(API%2024--36)-10B981?style=flat-square" alt="Android API 24-36" />
     <img src="https://img.shields.io/badge/crypto-ShellCryption%20%2B%20HC01%20AES--256--GCM-F59E0B?style=flat-square" alt="ShellCryption AES-256-GCM" />
     <img src="https://img.shields.io/badge/ML%20%2F%20Telemetry-Zero-E4048A?style=flat-square" alt="Zero ML" />
