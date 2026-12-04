@@ -46,6 +46,7 @@ class SettingsViewModel(
         viewModelScope.launch {
             runCatching { container.apiClient.getMe() }.onSuccess { me ->
                 _uiState.update { it.copy(me = me) }
+                container.settingsRepository.setTrashRetentionDays(me.trashRetentionDays)
             }
             runCatching { container.apiClient.listLobsterKeys() }.onSuccess { keys ->
                 _uiState.update { it.copy(lobsterKeys = keys) }
@@ -76,6 +77,27 @@ class SettingsViewModel(
                 }
             }.onFailure { e ->
                 _uiState.update { it.copy(statusMessage = e.message ?: "Profile update failed") }
+            }
+        }
+    }
+
+    fun setTrashRetentionDays(days: Int) {
+        val normalized = com.clawstack.hermitcloud.data.local.SettingsRepository.normalizeRetentionDays(days)
+        viewModelScope.launch {
+            container.settingsRepository.setTrashRetentionDays(normalized)
+            runCatching {
+                val updated = container.apiClient.updateProfile(trashRetentionDays = normalized)
+                container.settingsRepository.setTrashRetentionDays(updated.trashRetentionDays)
+                _uiState.update { prev ->
+                    prev.copy(
+                        me = prev.me?.copy(trashRetentionDays = updated.trashRetentionDays),
+                        statusMessage = "Trash Bin retention set to ${updated.trashRetentionDays} days (device photos are never deleted)"
+                    )
+                }
+            }.onFailure { e ->
+                _uiState.update {
+                    it.copy(statusMessage = "Saved locally; server sync failed: ${e.message ?: "offline"}")
+                }
             }
         }
     }

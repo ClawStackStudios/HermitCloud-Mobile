@@ -108,4 +108,20 @@ class UploadPipelineTest {
         assertFalse(afterDeselect.autoBackupAllFolders)
         assertEquals(setOf("bucket_trip"), afterDeselect.autoBackupBucketIds)
     }
+
+    @Test
+    fun trashRetentionDaysPersistsOnly30Or60Or90Days() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = SettingsRepository(context)
+
+        repo.setTrashRetentionDays(60)
+        assertEquals(60, repo.readCurrent().trashRetentionDays)
+
+        repo.setTrashRetentionDays(90)
+        assertEquals(90, repo.readCurrent().trashRetentionDays)
+
+        // Unsupported values normalize safely back to 30 days
+        repo.setTrashRetentionDays(45)
+        assertEquals(30, repo.readCurrent().trashRetentionDays)
+    }
 }

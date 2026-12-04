@@ -405,6 +405,11 @@ fun SettingsServerBackupScreen(
                 }
             )
         }
+
+        TrashRetentionCard(
+            retentionDays = settings.trashRetentionDays,
+            onSelectDays = { viewModel.setTrashRetentionDays(it) }
+        )
     }
 
     if (showFolderDialog) {

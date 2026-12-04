@@ -84,6 +84,7 @@ data class MeResponseDto(
     val username: String,
     val displayName: String = "",
     val avatarData: String = "",
+    val trashRetentionDays: Int = 30,
     val actorType: String = "human",
     val usedBytes: Long = 0L,
     val quotaBytes: Long = 0L,
@@ -93,7 +94,8 @@ data class MeResponseDto(
 @Serializable
 data class ProfileUpdateRequestDto(
     val displayName: String? = null,
-    val avatarData: String? = null
+    val avatarData: String? = null,
+    val trashRetentionDays: Int? = null
 )
 
 @Serializable
@@ -101,7 +103,8 @@ data class ProfileUpdateResponseDto(
     val uuid: String,
     val username: String,
     val displayName: String = "",
-    val avatarData: String = ""
+    val avatarData: String = "",
+    val trashRetentionDays: Int = 30
 )
 
 @Serializable

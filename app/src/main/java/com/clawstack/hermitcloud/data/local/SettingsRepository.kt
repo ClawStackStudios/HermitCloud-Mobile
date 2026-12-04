@@ -36,7 +36,8 @@ data class AppSettings(
     val autoBackupChargingOnly: Boolean = false,
     val autoBackupIncludeVideos: Boolean = true,
     val autoBackupAllFolders: Boolean = false,
-    val autoBackupBucketIds: Set<String> = emptySet()
+    val autoBackupBucketIds: Set<String> = emptySet(),
+    val trashRetentionDays: Int = 30
 )
 
 class SettingsRepository(private val context: Context) {
@@ -65,7 +66,8 @@ class SettingsRepository(private val context: Context) {
                 autoBackupChargingOnly = prefs[KEY_AUTO_BACKUP_CHARGING] ?: false,
                 autoBackupIncludeVideos = prefs[KEY_AUTO_BACKUP_INCLUDE_VIDEOS] ?: true,
                 autoBackupAllFolders = prefs[KEY_AUTO_BACKUP_ALL_FOLDERS] ?: false,
-                autoBackupBucketIds = prefs[KEY_AUTO_BACKUP_BUCKET_IDS] ?: emptySet()
+                autoBackupBucketIds = prefs[KEY_AUTO_BACKUP_BUCKET_IDS] ?: emptySet(),
+                trashRetentionDays = normalizeRetentionDays(prefs[KEY_TRASH_RETENTION_DAYS] ?: 30)
             ).also { latestSnapshot = it }
         }
         .onStart { emit(latestSnapshot) }
@@ -93,7 +95,8 @@ class SettingsRepository(private val context: Context) {
                 autoBackupChargingOnly = prefs[KEY_AUTO_BACKUP_CHARGING] ?: false,
                 autoBackupIncludeVideos = prefs[KEY_AUTO_BACKUP_INCLUDE_VIDEOS] ?: true,
                 autoBackupAllFolders = prefs[KEY_AUTO_BACKUP_ALL_FOLDERS] ?: false,
-                autoBackupBucketIds = prefs[KEY_AUTO_BACKUP_BUCKET_IDS] ?: emptySet()
+                autoBackupBucketIds = prefs[KEY_AUTO_BACKUP_BUCKET_IDS] ?: emptySet(),
+                trashRetentionDays = normalizeRetentionDays(prefs[KEY_TRASH_RETENTION_DAYS] ?: 30)
             ).also { latestSnapshot = it }
         }.first()
 
@@ -160,7 +163,17 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit { it[KEY_AUTO_BACKUP_BUCKET_IDS] = bucketIds }
     }
 
+    suspend fun setTrashRetentionDays(days: Int) {
+        context.dataStore.edit { it[KEY_TRASH_RETENTION_DAYS] = normalizeRetentionDays(days) }
+    }
+
     companion object {
+        fun normalizeRetentionDays(days: Int): Int = when (days) {
+            60 -> 60
+            90 -> 90
+            else -> 30
+        }
+
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         private val KEY_THEME_ACCENT = stringPreferencesKey("theme_accent")
         private val KEY_DYNAMIC_COLORS = booleanPreferencesKey("dynamic_colors")
@@ -175,5 +188,6 @@ class SettingsRepository(private val context: Context) {
         private val KEY_AUTO_BACKUP_INCLUDE_VIDEOS = booleanPreferencesKey("auto_backup_include_videos")
         private val KEY_AUTO_BACKUP_ALL_FOLDERS = booleanPreferencesKey("auto_backup_all_folders")
         private val KEY_AUTO_BACKUP_BUCKET_IDS = stringSetPreferencesKey("auto_backup_bucket_ids")
+        private val KEY_TRASH_RETENTION_DAYS = intPreferencesKey("trash_retention_days")
     }
 }

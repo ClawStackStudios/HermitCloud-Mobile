@@ -156,11 +156,21 @@ class HermitCloudApiClient(
         return unwrapEnvelope(res)
     }
 
-    suspend fun updateProfile(displayName: String?, avatarData: String? = null): ProfileUpdateResponseDto {
+    suspend fun updateProfile(
+        displayName: String? = null,
+        avatarData: String? = null,
+        trashRetentionDays: Int? = null
+    ): ProfileUpdateResponseDto {
         val res = clientFor().patch("api/auth/profile") {
             attachBearer()
             contentType(ContentType.Application.Json)
-            setBody(ProfileUpdateRequestDto(displayName = displayName, avatarData = avatarData))
+            setBody(
+                ProfileUpdateRequestDto(
+                    displayName = displayName,
+                    avatarData = avatarData,
+                    trashRetentionDays = trashRetentionDays
+                )
+            )
         }
         return unwrapEnvelope(res)
     }

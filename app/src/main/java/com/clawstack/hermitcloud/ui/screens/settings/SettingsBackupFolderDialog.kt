@@ -1,18 +1,66 @@
 package com.clawstack.hermitcloud.ui.screens.settings
 
 import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.clawstack.hermitcloud.data.local.AppSettings
 import com.clawstack.hermitcloud.data.media.DeviceMediaBucket
 import com.clawstack.hermitcloud.ui.theme.LocalHermitColors
+
+@Composable
+fun TrashRetentionCard(
+    retentionDays: Int,
+    onSelectDays: (Int) -> Unit
+) {
+    val colors = LocalHermitColors.current
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.bgCard)
+            .border(1.dp, colors.border, RoundedCornerShape(14.dp))
+            .padding(14.dp)
+    ) {
+        Text(
+            text = "Trash Bin Retention",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.textPrimary
+        )
+        Text(
+            text = "Deleting photos in HermitCloud never deletes files on your device. Server copies move to Trash and are permanently removed after the selected retention period.",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.textSecondary
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            listOf(30, 60, 90).forEach { days ->
+                val selected = retentionDays == days
+                FilterChip(
+                    selected = selected,
+                    onClick = { onSelectDays(days) },
+                    label = { Text("$days days") },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
 
 @Composable
 fun BackupFolderPickerDialog(

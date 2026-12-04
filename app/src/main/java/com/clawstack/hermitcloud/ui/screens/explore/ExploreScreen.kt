@@ -50,6 +50,9 @@ fun ExploreScreen(
     val library by container.vaultRepository.observeLibraryAssets().collectAsState(initial = emptyList())
     val archived by container.vaultRepository.observeArchivedAssets().collectAsState(initial = emptyList())
     val trashed by container.vaultRepository.observeTrashedAssets().collectAsState(initial = emptyList())
+    val appSettings by container.settingsRepository.settingsFlow.collectAsState(
+        initial = container.settingsRepository.latestSnapshot
+    )
 
     var activeCategory by remember { mutableStateOf(ExploreCategory.FAVORITES) }
     var facets by remember { mutableStateOf(FacetsResponseDto()) }
@@ -174,37 +177,47 @@ fun ExploreScreen(
             }
         }
 
-        // Trash Quarantine Controls
-        if (activeCategory == ExploreCategory.TRASH && trashed.isNotEmpty()) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        scope.launch {
-                            container.vaultRepository.batchAssets(trashed.map { it.id }, "restore")
-                        }
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.weight(1f)
+        // Trash Quarantine Controls & Retention Banner
+        if (activeCategory == ExploreCategory.TRASH) {
+            Text(
+                text = "Device photos are never deleted — only server vault copies move here. " +
+                    "Items in Trash are permanently removed after ${appSettings.trashRetentionDays} days. " +
+                    "Tap any item to restore.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+            if (trashed.isNotEmpty()) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
                 ) {
-                    Icon(Icons.Default.RestoreFromTrash, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Restore All")
-                }
-                Button(
-                    onClick = { confirmEmptyTrash = true },
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.danger),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Empty Trash")
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                container.vaultRepository.batchAssets(trashed.map { it.id }, "restore")
+                            }
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.RestoreFromTrash, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Restore All")
+                    }
+                    Button(
+                        onClick = { confirmEmptyTrash = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.danger),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Empty Trash")
+                    }
                 }
             }
         }
@@ -255,9 +268,9 @@ fun ExploreScreen(
     if (confirmEmptyTrash) {
         AlertDialog(
             onDismissRequest = { confirmEmptyTrash = false },
-            title = { Text("Permanently Purge Trash?") },
+            title = { Text("Permanently Purge Server Trash?") },
             text = {
-                Text("This deletes ${trashed.size} SQLite metadata row(s) and unlinks sharded .enc ciphertext blobs on disk. Irreversible.")
+                Text("This permanently removes ${trashed.size} item(s) and their encrypted blobs from your server vault. Your local device photos are never deleted.")
             },
             confirmButton = {
                 Button(
