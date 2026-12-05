@@ -8,8 +8,14 @@ import android.view.SurfaceView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -46,36 +52,27 @@ fun LightboxScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var asset by remember { mutableStateOf<AssetEntity?>(null) }
-    var fullBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var privateMeta by remember { mutableStateOf<PrivateAssetMeta?>(null) }
-    var isLoading by remember { mutableStateOf(true) }
-    var showInfoSheet by remember { mutableStateOf(false) }
-
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offsetX by remember { mutableFloatStateOf(0f) }
-    var offsetY by remember { mutableFloatStateOf(0f) }
+    val libraryAssets by container.vaultRepository.observeLibraryAssets().collectAsState(initial = emptyList())
+    var fallbackAsset by remember { mutableStateOf<AssetEntity?>(null) }
+    var lookupDone by remember(assetId) { mutableStateOf(false) }
 
     LaunchedEffect(assetId) {
-        isLoading = true
+        lookupDone = false
         val owner = container.deviceVault.getOwnerUuid()
-        val shellKey = container.deviceVault.getUnlockedShellKey()
         if (owner != null) {
-            val loaded = container.database.assetDao().getAssetById(owner, assetId)
-            asset = loaded
-            if (loaded != null && shellKey != null) {
-                privateMeta = container.thumbnailCache.decryptAndCacheMeta(
-                    assetId = loaded.id,
-                    wrappedFek = loaded.wrappedFek,
-                    privateExif = loaded.privateExif,
-                    shellKey = shellKey
-                )
-                if (loaded.mediaKind != "video") {
-                    fullBitmap = container.vaultRepository.loadFullPhotoBitmap(loaded)
-                }
-            }
+            fallbackAsset = container.database.assetDao().getAssetById(owner, assetId)
         }
-        isLoading = false
+        lookupDone = true
+    }
+
+    val pagerAssets = remember(libraryAssets, fallbackAsset, assetId) {
+        if (libraryAssets.any { it.id == assetId }) {
+            libraryAssets
+        } else if (fallbackAsset != null) {
+            listOf(fallbackAsset!!)
+        } else {
+            libraryAssets
+        }
     }
 
     Box(
@@ -85,56 +82,71 @@ fun LightboxScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        val current = asset
-        if (isLoading) {
+        if (!lookupDone && pagerAssets.isEmpty()) {
             CircularProgressIndicator(
                 color = OceanCyan,
                 modifier = Modifier.align(Alignment.Center)
             )
-        } else if (current == null) {
+            return@Box
+        }
+
+        if (pagerAssets.isEmpty()) {
             Text(
-                text = "Asset unavailable or retracted",
+                text = "Asset unavailable while locked",
                 color = Color.White,
                 modifier = Modifier.align(Alignment.Center)
             )
-        } else if (current.mediaKind == "video") {
-            EncryptedVideoPlayer(
+            return@Box
+        }
+
+        val initialIndex = remember(assetId) {
+            pagerAssets.indexOfFirst { it.id == assetId }.coerceAtLeast(0)
+        }
+        val pagerState = rememberPagerState(
+            initialPage = initialIndex.coerceAtMost((pagerAssets.size - 1).coerceAtLeast(0)),
+            pageCount = { pagerAssets.size }
+        )
+
+        var currentPageScale by remember { mutableFloatStateOf(1f) }
+        var showInfoSheet by remember { mutableStateOf(false) }
+        var privateMeta by remember { mutableStateOf<PrivateAssetMeta?>(null) }
+
+        val current = pagerAssets.getOrNull(pagerState.currentPage)
+
+        LaunchedEffect(pagerState.currentPage) {
+            currentPageScale = 1f
+        }
+
+        LaunchedEffect(current?.id) {
+            privateMeta = null
+            val target = current ?: return@LaunchedEffect
+            val shellKey = container.deviceVault.getUnlockedShellKey() ?: return@LaunchedEffect
+            privateMeta = container.thumbnailCache.decryptAndCacheMeta(
+                assetId = target.id,
+                wrappedFek = target.wrappedFek,
+                privateExif = target.privateExif,
+                shellKey = shellKey
+            )
+        }
+
+        HorizontalPager(
+            state = pagerState,
+            beyondViewportPageCount = 1,
+            userScrollEnabled = currentPageScale <= 1.01f,
+            key = { index -> pagerAssets[index].id },
+            modifier = Modifier.fillMaxSize()
+        ) { page ->
+            val pageAsset = pagerAssets[page]
+            LightboxMediaPage(
                 container = container,
-                asset = current,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else if (fullBitmap != null) {
-            Image(
-                bitmap = fullBitmap!!.asImageBitmap(),
-                contentDescription = current.fileName,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(Unit) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            val nextScale = (scale * zoom).coerceIn(1f, 4f)
-                            scale = nextScale
-                            if (nextScale > 1f) {
-                                offsetX += pan.x
-                                offsetY += pan.y
-                            } else {
-                                offsetX = 0f
-                                offsetY = 0f
-                            }
-                        }
+                asset = pageAsset,
+                isActivePage = (page == pagerState.currentPage),
+                onScaleChanged = { newScale ->
+                    if (page == pagerState.currentPage) {
+                        currentPageScale = newScale
                     }
-                    .graphicsLayer(
-                        scaleX = scale,
-                        scaleY = scale,
-                        translationX = offsetX,
-                        translationY = offsetY
-                    )
-            )
-        } else {
-            Text(
-                text = "Unable to decrypt original stream",
-                color = Color.White.copy(alpha = 0.7f),
-                modifier = Modifier.align(Alignment.Center)
+                },
+                modifier = Modifier.fillMaxSize()
             )
         }
 
@@ -150,19 +162,27 @@ fun LightboxScreen(
             IconButton(onClick = onBackClick) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
             }
-            Text(
-                text = current?.fileName ?: "",
-                style = MaterialTheme.typography.titleSmall,
-                color = Color.White,
-                modifier = Modifier.weight(1f)
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = current?.fileName ?: "",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White,
+                    maxLines = 1
+                )
+                if (pagerAssets.size > 1) {
+                    Text(
+                        text = "${pagerState.currentPage + 1} / ${pagerAssets.size}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.7f)
+                    )
+                }
+            }
             if (current != null) {
                 IconButton(
                     onClick = {
                         scope.launch {
                             val act = if (current.isFavorite) "unfavorite" else "favorite"
                             container.vaultRepository.batchAssets(listOf(current.id), act)
-                            asset = current.copy(isFavorite = !current.isFavorite)
                         }
                     }
                 ) {
@@ -194,8 +214,11 @@ fun LightboxScreen(
                 IconButton(
                     onClick = {
                         scope.launch {
+                            val removingLast = pagerAssets.size <= 1
                             container.vaultRepository.batchAssets(listOf(current.id), "trash")
-                            onBackClick()
+                            if (removingLast) {
+                                onBackClick()
+                            }
                         }
                     }
                 ) {
@@ -255,14 +278,139 @@ fun LightboxScreen(
 }
 
 @Composable
+private fun LightboxMediaPage(
+    container: AppContainer,
+    asset: AssetEntity,
+    isActivePage: Boolean,
+    onScaleChanged: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var fullBitmap by remember(asset.id) { mutableStateOf<Bitmap?>(null) }
+    var isLoading by remember(asset.id) { mutableStateOf(asset.mediaKind != "video") }
+    var scale by remember(asset.id) { mutableFloatStateOf(1f) }
+    var offsetX by remember(asset.id) { mutableFloatStateOf(0f) }
+    var offsetY by remember(asset.id) { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(isActivePage) {
+        if (!isActivePage && scale != 1f) {
+            scale = 1f
+            offsetX = 0f
+            offsetY = 0f
+        }
+    }
+
+    LaunchedEffect(asset.id) {
+        if (asset.mediaKind == "video") {
+            isLoading = false
+            return@LaunchedEffect
+        }
+        isLoading = true
+        fullBitmap = container.vaultRepository.loadFullPhotoBitmap(asset)
+        isLoading = false
+    }
+
+    DisposableEffect(asset.id) {
+        onDispose {
+            fullBitmap = null
+        }
+    }
+
+    Box(modifier = modifier) {
+        if (isLoading) {
+            CircularProgressIndicator(
+                color = OceanCyan,
+                modifier = Modifier.align(Alignment.Center)
+            )
+        } else if (asset.mediaKind == "video") {
+            EncryptedVideoPlayer(
+                container = container,
+                asset = asset,
+                isActivePage = isActivePage,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (fullBitmap != null) {
+            Image(
+                bitmap = fullBitmap!!.asImageBitmap(),
+                contentDescription = asset.fileName,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(asset.id) {
+                        detectTapGestures(
+                            onDoubleTap = {
+                                if (scale > 1.01f) {
+                                    scale = 1f
+                                    offsetX = 0f
+                                    offsetY = 0f
+                                } else {
+                                    scale = 2.5f
+                                }
+                                onScaleChanged(scale)
+                            }
+                        )
+                    }
+                    .pointerInput(asset.id) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            do {
+                                val event = awaitPointerEvent()
+                                val pointerCount = event.changes.count { it.pressed }
+                                if (pointerCount >= 2 || scale > 1.01f) {
+                                    val zoom = event.calculateZoom()
+                                    val pan = event.calculatePan()
+                                    val nextScale = (scale * zoom).coerceIn(1f, 4f)
+                                    scale = nextScale
+                                    onScaleChanged(nextScale)
+                                    if (nextScale > 1.01f) {
+                                        offsetX += pan.x
+                                        offsetY += pan.y
+                                    } else {
+                                        offsetX = 0f
+                                        offsetY = 0f
+                                    }
+                                    event.changes.forEach { it.consume() }
+                                }
+                            } while (event.changes.any { it.pressed })
+                        }
+                    }
+                    .graphicsLayer(
+                        scaleX = scale,
+                        scaleY = scale,
+                        translationX = offsetX,
+                        translationY = offsetY
+                    )
+            )
+        } else {
+            Text(
+                text = "Unable to decrypt original stream",
+                color = Color.White.copy(alpha = 0.7f),
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
+    }
+}
+
+@Composable
 private fun EncryptedVideoPlayer(
     container: AppContainer,
     asset: AssetEntity,
+    isActivePage: Boolean,
     modifier: Modifier = Modifier
 ) {
     var isPlaying by remember { mutableStateOf(false) }
     val mediaPlayer = remember(asset.id) { MediaPlayer() }
     val dataSource = remember(asset.id) { container.vaultRepository.buildStreamingVideoDataSource(asset) }
+
+    LaunchedEffect(isActivePage) {
+        if (!isActivePage) {
+            runCatching {
+                if (mediaPlayer.isPlaying) {
+                    mediaPlayer.pause()
+                }
+            }
+            isPlaying = false
+        }
+    }
 
     DisposableEffect(asset.id) {
         onDispose {
@@ -286,8 +434,10 @@ private fun EncryptedVideoPlayer(
                                     mediaPlayer.setDataSource(dataSource)
                                     mediaPlayer.setDisplay(holder)
                                     mediaPlayer.setOnPreparedListener { mp ->
-                                        mp.start()
-                                        isPlaying = true
+                                        if (isActivePage) {
+                                            mp.start()
+                                            isPlaying = true
+                                        }
                                     }
                                     mediaPlayer.prepareAsync()
                                 }
@@ -326,7 +476,7 @@ private fun EncryptedVideoPlayer(
             }
         } else {
             Text(
-                text = "Encrypted video stream unavailable while retracted",
+                text = "Encrypted video stream unavailable while locked",
                 color = Color.White,
                 modifier = Modifier.align(Alignment.Center)
             )

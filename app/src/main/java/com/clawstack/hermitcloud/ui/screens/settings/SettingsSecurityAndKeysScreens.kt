@@ -37,7 +37,7 @@ fun SettingsSecurityScreen(
     var draftPin by remember { mutableStateOf("") }
     var showPanicConfirm by remember { mutableStateOf(false) }
 
-    SettingsSubPageScaffold(title = "Security & Auto-Retract", onBackClick = onBackClick) {
+    SettingsSubPageScaffold(title = "Security & Auto-Lock", onBackClick = onBackClick) {
         SwitchRowCard(
             title = "Biometric Shell Unlock",
             subtitle = "Unseal hardware-backed session keys with Fingerprint / Face",
@@ -72,7 +72,7 @@ fun SettingsSecurityScreen(
             }
         }
 
-        Text("Auto-Retract Timeout", fontWeight = FontWeight.SemiBold, color = colors.textMain)
+        Text("Auto-Lock Shell Timeout", fontWeight = FontWeight.SemiBold, color = colors.textMain)
         val currentTimeout = RetractTimeout.fromMillis(settings.retractTimeoutMs)
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             for (option in RetractTimeout.entries) {
