@@ -81,11 +81,35 @@ interface BackedUpMediaDao {
     @Query("SELECT EXISTS(SELECT 1 FROM backed_up_media WHERE owner_uuid = :ownerUuid AND media_store_key = :key)")
     suspend fun isBackedUp(ownerUuid: String, key: String): Boolean
 
+    @Query("SELECT * FROM backed_up_media WHERE owner_uuid = :ownerUuid")
+    fun observeAllBackedUp(ownerUuid: String): Flow<List<BackedUpMediaEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun markBackedUp(entry: BackedUpMediaEntity)
 
     @Query("SELECT COUNT(*) FROM backed_up_media WHERE owner_uuid = :ownerUuid")
     suspend fun countBackedUp(ownerUuid: String): Int
+}
+
+@Dao
+interface LocalMediaStateDao {
+    @Query("SELECT * FROM local_media_state")
+    fun observeAllStates(): Flow<List<LocalMediaStateEntity>>
+
+    @Query("SELECT * FROM local_media_state WHERE media_store_key = :key")
+    suspend fun getState(key: String): LocalMediaStateEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertState(state: LocalMediaStateEntity)
+
+    @Query("UPDATE local_media_state SET is_favorite = :isFavorite WHERE media_store_key = :key")
+    suspend fun setFavorite(key: String, isFavorite: Boolean)
+
+    @Query("UPDATE local_media_state SET archived_at = :archivedAt WHERE media_store_key = :key")
+    suspend fun setArchivedAt(key: String, archivedAt: String?)
+
+    @Query("DELETE FROM local_media_state WHERE media_store_key = :key")
+    suspend fun deleteState(key: String)
 }
 
 @Dao

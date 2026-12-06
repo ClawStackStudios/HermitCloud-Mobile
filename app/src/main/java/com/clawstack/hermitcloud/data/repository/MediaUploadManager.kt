@@ -28,8 +28,8 @@ data class UploadJobState(
 )
 
 sealed interface UploadOutcome {
-    data class Uploaded(val dedupHmac: String) : UploadOutcome
-    data class Duplicate(val dedupHmac: String) : UploadOutcome
+    data class Uploaded(val dedupHmac: String, val remoteAssetId: String? = null) : UploadOutcome
+    data class Duplicate(val dedupHmac: String, val remoteAssetId: String? = null) : UploadOutcome
     data class Failed(val errorMessage: String) : UploadOutcome
 }
 
@@ -98,7 +98,7 @@ class MediaUploadManager(
                 val existing = apiClient.checkDedup(listOf(dedupHmac))
                 if (existing.containsKey(dedupHmac)) {
                     updateJob(UploadJobState(jobId, inspected.fileName, "duplicate", 100))
-                    return@withContext UploadOutcome.Duplicate(dedupHmac)
+                    return@withContext UploadOutcome.Duplicate(dedupHmac, existing[dedupHmac])
                 }
 
                 updateJob(UploadJobState(jobId, inspected.fileName, "encrypting", 30))
@@ -200,12 +200,13 @@ class MediaUploadManager(
                 )
                 activeUploadId = null
                 complete.asset?.let { vaultRepository.upsertSyncedAsset(it) }
+                val resolvedAssetId = complete.asset?.id ?: assetId
                 if (complete.duplicate) {
                     updateJob(UploadJobState(jobId, inspected.fileName, "duplicate", 100))
-                    UploadOutcome.Duplicate(dedupHmac)
+                    UploadOutcome.Duplicate(dedupHmac, resolvedAssetId)
                 } else {
                     updateJob(UploadJobState(jobId, inspected.fileName, "done", 100))
-                    UploadOutcome.Uploaded(dedupHmac)
+                    UploadOutcome.Uploaded(dedupHmac, resolvedAssetId)
                 }
             } catch (e: Exception) {
                 activeUploadId?.let { apiClient.abortUpload(it) }

@@ -100,7 +100,8 @@ class AutoBackupWorker(
                                 ownerUuid = ownerUuid,
                                 dedupHmac = outcome.dedupHmac,
                                 dateModifiedSec = item.dateModifiedSec,
-                                backedUpAtMs = System.currentTimeMillis()
+                                backedUpAtMs = System.currentTimeMillis(),
+                                remoteAssetId = outcome.remoteAssetId
                             )
                         )
                     }
@@ -112,7 +113,8 @@ class AutoBackupWorker(
                                 ownerUuid = ownerUuid,
                                 dedupHmac = outcome.dedupHmac,
                                 dateModifiedSec = item.dateModifiedSec,
-                                backedUpAtMs = System.currentTimeMillis()
+                                backedUpAtMs = System.currentTimeMillis(),
+                                remoteAssetId = outcome.remoteAssetId
                             )
                         )
                     }
