@@ -2,6 +2,14 @@
 
 All notable changes to **HermitCloud Mobile** are documented in this file.
 
+## [0.0.0.5] — 2026-12-05 (Build 5)
+
+### Added
+- **Zero-Login Local-First Gallery (`#11`, `#12`, `#13`)**: App boots directly to the unified `PhotosTimelineScreen` without requiring server login; server **Claw In / Hatch** moved to **Settings → Server & Auto-Backup**. Room `v2 → v3` migration (`backed_up_media.remote_asset_id` + `local_media_state`), 32 MiB `LocalThumbnailLoader`, and `LocalMediaRepository`.
+- **Lower-Left Cloud Sync Badges & Hybrid Lightbox (`#13`)**: Lower-left `CloudOff` (slash cloud) / `CloudDone` (check cloud) badges on every tile, Favorite hearts relocated to top-left, and `HorizontalPager` hybrid Lightbox playing local `Uri` media offline and `HC01` streams for cloud-only items.
+- **Device Folders & Multi-Select Upload (`#14`)**: Added **Folders** browser in `AlbumsScreen` → `DeviceFolderDetailScreen(bucketId)` with multi-select **`Upload Selected (N)`** for un-uploaded items.
+- **Unified 60d Cloud / 30d Local Trash Bin (`#15`)**: Added `LocalTrashHelper` (Android 11+ 30-day OS Trash + API 24–29 permanent-delete warning), optional *"Also move local device copy to Android Trash"* checkbox, unified Cloud + Device Trash in `TrashBinScreen`, and `TrashPolicyNoticeCard` in Settings.
+
 ## [0.0.0.4] — 2026-12-04 (Build 4)
 
 ### Added
