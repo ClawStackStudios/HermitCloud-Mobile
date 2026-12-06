@@ -91,7 +91,7 @@ fun SettingsHubScreen(
             SettingsNavRow(
                 icon = Icons.Default.Security,
                 tint = colors.primaryAccent,
-                title = "Security & Auto-Retract",
+                title = "Security & Auto-Lock",
                 subtitle = "Biometrics, 6-digit PIN, FLAG_SECURE & Panic Wipe",
                 onClick = onNavigateSecurity
             )
@@ -122,7 +122,7 @@ fun SettingsHubScreen(
                 ) {
                     Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Retract Shell")
+                    Text("Lock Shell")
                 }
                 OutlinedButton(
                     onClick = { viewModel.signOut(onLoggedOut) },

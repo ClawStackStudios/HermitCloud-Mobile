@@ -88,14 +88,14 @@ fun LockScreen(
             ) {
                 Icon(
                     imageVector = Icons.Default.Lock,
-                    contentDescription = "Shell Retracted",
+                    contentDescription = "Shell Locked",
                     tint = colors.primaryAccent,
                     modifier = Modifier.size(28.dp)
                 )
             }
 
             Text(
-                text = "Shell Retracted",
+                text = "Shell Locked",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 color = colors.textMain

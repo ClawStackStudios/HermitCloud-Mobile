@@ -177,7 +177,7 @@ fun PhotosTimelineScreen(
                         Icon(Icons.Default.Refresh, contentDescription = "Sync vault", tint = colors.textSecondary)
                     }
                     IconButton(onClick = onRetractClick) {
-                        Icon(Icons.Default.Lock, contentDescription = "Retract Shell", tint = colors.primaryAccent)
+                        Icon(Icons.Default.Lock, contentDescription = "Lock Shell", tint = colors.primaryAccent)
                     }
                 }
             }
