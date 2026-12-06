@@ -441,9 +441,7 @@ fun SettingsServerBackupScreen(
             )
         }
 
-        TrashRetentionCard(
-            retentionDays = settings.trashRetentionDays,
-            onSelectDays = { viewModel.setTrashRetentionDays(it) },
+        TrashPolicyNoticeCard(
             trashCount = trashed.size,
             onOpenTrash = onOpenTrash
         )

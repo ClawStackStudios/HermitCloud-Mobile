@@ -180,9 +180,7 @@ fun ExploreScreen(
         // Trash Quarantine Controls & Retention Banner
         if (activeCategory == ExploreCategory.TRASH) {
             Text(
-                text = "Device photos are never deleted — only server vault copies move here. " +
-                    "Items in Trash are permanently removed after ${appSettings.trashRetentionDays} days. " +
-                    "Tap any item to restore.",
+                text = "Cloud Trash copies stay recoverable for 60 days; local Android System Trash (API 30+) keeps device copies for 30 days. Tap any item to restore.",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textSecondary,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)

@@ -1,6 +1,10 @@
 package com.clawstack.hermitcloud.ui.screens.lightbox
 
+import android.app.Activity
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -22,11 +26,13 @@ import androidx.compose.ui.unit.dp
 import com.clawstack.hermitcloud.crypto.PrivateAssetMeta
 import com.clawstack.hermitcloud.data.local.entities.AssetEntity
 import com.clawstack.hermitcloud.data.local.entities.BackedUpMediaEntity
+import com.clawstack.hermitcloud.data.media.LocalTrashHelper
 import com.clawstack.hermitcloud.data.repository.GalleryItem
 import com.clawstack.hermitcloud.data.repository.SyncStatus
 import com.clawstack.hermitcloud.data.repository.UploadOutcome
 import com.clawstack.hermitcloud.data.repository.mergeGalleryItems
 import com.clawstack.hermitcloud.di.AppContainer
+import com.clawstack.hermitcloud.ui.components.TrashConfirmDialog
 import com.clawstack.hermitcloud.ui.theme.AbyssalBaseDark
 import com.clawstack.hermitcloud.ui.theme.AbyssalBorderDark
 import com.clawstack.hermitcloud.ui.theme.AbyssalSurfaceDark
@@ -42,6 +48,15 @@ fun LightboxScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var showTrashConfirm by remember { mutableStateOf(false) }
+
+    val osTrashLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            container.localMediaRepository.notifyMediaChanged()
+        }
+    }
 
     val hasActiveSession by container.hasActiveSession.collectAsState()
     val localMedia by container.localMediaRepository.observeLocalMedia().collectAsState(initial = emptyList())
@@ -320,19 +335,8 @@ fun LightboxScreen(
                     Icon(Icons.Default.Info, contentDescription = "Details", tint = OceanCyan)
                 }
 
-                if (current.remoteAsset != null) {
-                    IconButton(
-                        onClick = {
-                            val remoteId = current.remoteAsset.id
-                            scope.launch {
-                                val removingLast = pagerItems.size <= 1
-                                container.vaultRepository.batchAssets(listOf(remoteId), "trash")
-                                if (removingLast) onBackClick()
-                            }
-                        }
-                    ) {
-                        Icon(Icons.Default.Delete, contentDescription = "Move to Trash", tint = Color(0xFFEF4444))
-                    }
+                IconButton(onClick = { showTrashConfirm = true }) {
+                    Icon(Icons.Default.Delete, contentDescription = "Move to Trash", tint = Color(0xFFEF4444))
                 }
             }
         }
@@ -395,6 +399,36 @@ fun LightboxScreen(
                     )
                 }
             }
+        }
+
+        if (showTrashConfirm && current != null) {
+            TrashConfirmDialog(
+                items = listOf(current),
+                onDismiss = { showTrashConfirm = false },
+                onConfirm = { alsoDeleteDevice ->
+                    showTrashConfirm = false
+                    val removingLast = pagerItems.size <= 1
+                    val remoteId = current.remoteAsset?.id
+                    val localUri = current.localItem?.uri
+                    val shouldTrashLocal = localUri != null && (remoteId == null || alsoDeleteDevice)
+                    scope.launch {
+                        if (remoteId != null) {
+                            container.vaultRepository.batchAssets(listOf(remoteId), "trash")
+                        }
+                        if (shouldTrashLocal && localUri != null) {
+                            val sender = LocalTrashHelper.createTrashIntentSender(context, listOf(localUri), trashed = true)
+                            if (sender != null) {
+                                container.vaultLockManager.suppressNextBackgroundLockOnce()
+                                osTrashLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                            } else {
+                                LocalTrashHelper.deleteLegacyLocalUris(context, listOf(localUri))
+                                container.localMediaRepository.notifyMediaChanged()
+                            }
+                        }
+                        if (removingLast) onBackClick()
+                    }
+                }
+            )
         }
     }
 }

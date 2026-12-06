@@ -20,9 +20,7 @@ import com.clawstack.hermitcloud.data.media.DeviceMediaBucket
 import com.clawstack.hermitcloud.ui.theme.LocalHermitColors
 
 @Composable
-fun TrashRetentionCard(
-    retentionDays: Int,
-    onSelectDays: (Int) -> Unit,
+fun TrashPolicyNoticeCard(
     trashCount: Int = 0,
     onOpenTrash: (() -> Unit)? = null
 ) {
@@ -37,30 +35,18 @@ fun TrashRetentionCard(
             .padding(14.dp)
     ) {
         Text(
-            text = "Trash Bin Retention",
+            text = "Trash Bin Policy (60d Cloud / 30d Local)",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
             color = colors.textMain
         )
         Text(
-            text = "Deleting photos in HermitCloud never deletes files on your device. Server copies move to Trash and are permanently removed after the selected retention period.",
+            text = "HermitCloud follows the standard split retention policy:\n" +
+                "• Cloud Vault Trash: Server-encrypted copies stay recoverable for 60 days before automatic purge.\n" +
+                "• Device Storage Trash: Local files moved to Android System Trash (Android 11+) expire after 30 days. Android 10 and below delete local files immediately.",
             style = MaterialTheme.typography.bodySmall,
             color = colors.textSecondary
         )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            listOf(30, 60, 90).forEach { days ->
-                val selected = retentionDays == days
-                FilterChip(
-                    selected = selected,
-                    onClick = { onSelectDays(days) },
-                    label = { Text("$days days") },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
         if (onOpenTrash != null) {
             OutlinedButton(
                 onClick = onOpenTrash,

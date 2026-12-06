@@ -1,10 +1,12 @@
 package com.clawstack.hermitcloud.ui.screens.timeline
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.os.Build
 import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -28,10 +30,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.clawstack.hermitcloud.data.media.LocalTrashHelper
 import com.clawstack.hermitcloud.data.repository.SyncStatus
 import com.clawstack.hermitcloud.ui.components.GalleryThumbTile
+import com.clawstack.hermitcloud.ui.components.TrashConfirmDialog
 import com.clawstack.hermitcloud.ui.components.UploadProgressBanner
+import com.clawstack.hermitcloud.ui.components.YearFilterChip
 import com.clawstack.hermitcloud.ui.theme.LocalHermitColors
+import kotlinx.coroutines.launch
 
 @Composable
 fun PhotosTimelineScreen(
@@ -45,6 +51,7 @@ fun PhotosTimelineScreen(
     val isLocked by viewModel.container.vaultLockManager.isLocked.collectAsState()
     val colors = LocalHermitColors.current
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     val shellKey = remember(isLocked) {
         viewModel.container.deviceVault.getUnlockedShellKey()
@@ -52,6 +59,7 @@ fun PhotosTimelineScreen(
 
     var showSearch by remember { mutableStateOf(false) }
     var showAlbumPicker by remember { mutableStateOf(false) }
+    var showTrashConfirm by remember { mutableStateOf(false) }
 
     val safePickerLimit = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -73,6 +81,14 @@ fun PhotosTimelineScreen(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) {
         viewModel.onMediaPermissionUpdated()
+    }
+
+    val osTrashLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            viewModel.container.localMediaRepository.notifyMediaChanged()
+        }
     }
 
     fun requestMediaPermissions() {
@@ -188,7 +204,7 @@ fun PhotosTimelineScreen(
                     IconButton(onClick = { viewModel.performBatchAction("archive", allItems) }) {
                         Icon(Icons.Default.Archive, contentDescription = "Archive", tint = colors.textSecondary)
                     }
-                    IconButton(onClick = { viewModel.performBatchAction("trash", allItems) }) {
+                    IconButton(onClick = { showTrashConfirm = true }) {
                         Icon(Icons.Default.Delete, contentDescription = "Move to Trash", tint = colors.danger)
                     }
                 }
@@ -441,30 +457,32 @@ fun PhotosTimelineScreen(
             }
         )
     }
-}
 
-@Composable
-private fun YearFilterChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    val colors = LocalHermitColors.current
-    val shape = RoundedCornerShape(8.dp)
-    Box(
-        modifier = Modifier
-            .heightIn(min = 36.dp)
-            .clip(shape)
-            .background(if (selected) colors.primaryAccent.copy(alpha = 0.18f) else colors.bgSurface)
-            .border(1.dp, if (selected) colors.primaryAccent else colors.borderSubtle, shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (selected) colors.primaryAccent else colors.textSecondary
+    if (showTrashConfirm) {
+        val selectedItems = allItems.filter { it.id in state.selectedIds }
+        TrashConfirmDialog(
+            items = selectedItems,
+            onDismiss = { showTrashConfirm = false },
+            onConfirm = { alsoDeleteDevice ->
+                showTrashConfirm = false
+                viewModel.performBatchAction("trash", allItems)
+                val localUris = selectedItems.mapNotNull { item ->
+                    val local = item.localItem ?: return@mapNotNull null
+                    if (item.remoteAsset == null || alsoDeleteDevice) local.uri else null
+                }
+                if (localUris.isNotEmpty()) {
+                    val sender = LocalTrashHelper.createTrashIntentSender(context, localUris, trashed = true)
+                    if (sender != null) {
+                        viewModel.container.vaultLockManager.suppressNextBackgroundLockOnce()
+                        osTrashLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                    } else {
+                        scope.launch {
+                            LocalTrashHelper.deleteLegacyLocalUris(context, localUris)
+                            viewModel.container.localMediaRepository.notifyMediaChanged()
+                        }
+                    }
+                }
+            }
         )
     }
 }
