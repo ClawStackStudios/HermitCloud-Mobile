@@ -1,9 +1,12 @@
 package com.clawstack.hermitcloud.ui.screens.timeline
 
+import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.os.Build
 import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -27,9 +30,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.clawstack.hermitcloud.ui.components.DecryptedThumbTile
+import com.clawstack.hermitcloud.data.media.LocalTrashHelper
+import com.clawstack.hermitcloud.data.repository.SyncStatus
+import com.clawstack.hermitcloud.ui.components.GalleryThumbTile
+import com.clawstack.hermitcloud.ui.components.TrashConfirmDialog
 import com.clawstack.hermitcloud.ui.components.UploadProgressBanner
+import com.clawstack.hermitcloud.ui.components.YearFilterChip
 import com.clawstack.hermitcloud.ui.theme.LocalHermitColors
+import kotlinx.coroutines.launch
 
 @Composable
 fun PhotosTimelineScreen(
@@ -43,6 +51,7 @@ fun PhotosTimelineScreen(
     val isLocked by viewModel.container.vaultLockManager.isLocked.collectAsState()
     val colors = LocalHermitColors.current
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     val shellKey = remember(isLocked) {
         viewModel.container.deviceVault.getUnlockedShellKey()
@@ -50,6 +59,7 @@ fun PhotosTimelineScreen(
 
     var showSearch by remember { mutableStateOf(false) }
     var showAlbumPicker by remember { mutableStateOf(false) }
+    var showTrashConfirm by remember { mutableStateOf(false) }
 
     val safePickerLimit = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -67,6 +77,37 @@ fun PhotosTimelineScreen(
         }
     }
 
+    val mediaPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        viewModel.onMediaPermissionUpdated()
+    }
+
+    val osTrashLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            viewModel.container.localMediaRepository.notifyMediaChanged()
+        }
+    }
+
+    fun requestMediaPermissions() {
+        viewModel.container.vaultLockManager.suppressNextBackgroundLockOnce()
+        val perms = when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> arrayOf(
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+            )
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO
+            )
+            else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+        mediaPermissionLauncher.launch(perms)
+    }
+
     LaunchedEffect(state.generatedShareUrl) {
         val link = state.generatedShareUrl
         if (!link.isNullOrBlank()) {
@@ -79,7 +120,10 @@ fun PhotosTimelineScreen(
         }
     }
 
-    val allAssets = remember(state.dayGroups) { state.dayGroups.flatMap { it.assets } }
+    val allItems = remember(state.dayGroups) { state.dayGroups.flatMap { it.items } }
+    val selectedLocalCount = remember(state.selectedIds, allItems) {
+        allItems.count { it.id in state.selectedIds && it.syncStatus == SyncStatus.LOCAL_ONLY }
+    }
     val selectionMode = state.selectedIds.isNotEmpty()
     val columns = if (compactGrid) 4 else 3
 
@@ -87,18 +131,20 @@ fun PhotosTimelineScreen(
         containerColor = colors.bgBase,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    viewModel.container.vaultLockManager.suppressNextBackgroundLockOnce()
-                    photoPickerLauncher.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
-                    )
-                },
-                containerColor = colors.primaryAccent,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Encrypt & Upload Media")
+            if (state.hasActiveSession) {
+                FloatingActionButton(
+                    onClick = {
+                        viewModel.container.vaultLockManager.suppressNextBackgroundLockOnce()
+                        photoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                        )
+                    },
+                    containerColor = colors.primaryAccent,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Encrypt & Upload Media")
+                }
             }
         }
     ) { innerPadding ->
@@ -127,21 +173,38 @@ fun PhotosTimelineScreen(
                         color = colors.textMain,
                         modifier = Modifier.weight(1f)
                     )
-                    IconButton(onClick = { viewModel.performBatchAction("favorite") }) {
-                        Icon(Icons.Default.Favorite, contentDescription = "Favorite", tint = colors.primaryAccent)
-                    }
-                    IconButton(onClick = { showAlbumPicker = true }) {
-                        Icon(Icons.Default.Collections, contentDescription = "Add to Album", tint = colors.textSecondary)
-                    }
-                    if (state.selectedIds.size == 1) {
-                        IconButton(onClick = { viewModel.shareSelectedAsset(allAssets) }) {
-                            Icon(Icons.Default.Share, contentDescription = "Zero-knowledge Share", tint = colors.agentAccent)
+                    if (selectedLocalCount > 0) {
+                        TextButton(onClick = { viewModel.uploadSelectedLocalItems(allItems) }) {
+                            Icon(
+                                Icons.Default.CloudUpload,
+                                contentDescription = "Upload Selected",
+                                tint = colors.primaryAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Upload ($selectedLocalCount)",
+                                color = colors.primaryAccent
+                            )
                         }
                     }
-                    IconButton(onClick = { viewModel.performBatchAction("archive") }) {
+                    IconButton(onClick = { viewModel.performBatchAction("favorite", allItems) }) {
+                        Icon(Icons.Default.Favorite, contentDescription = "Favorite", tint = colors.primaryAccent)
+                    }
+                    if (state.hasActiveSession) {
+                        IconButton(onClick = { showAlbumPicker = true }) {
+                            Icon(Icons.Default.Collections, contentDescription = "Add to Album", tint = colors.textSecondary)
+                        }
+                        if (state.selectedIds.size == 1 && selectedLocalCount == 0) {
+                            IconButton(onClick = { viewModel.shareSelectedAsset(allItems) }) {
+                                Icon(Icons.Default.Share, contentDescription = "Zero-knowledge Share", tint = colors.agentAccent)
+                            }
+                        }
+                    }
+                    IconButton(onClick = { viewModel.performBatchAction("archive", allItems) }) {
                         Icon(Icons.Default.Archive, contentDescription = "Archive", tint = colors.textSecondary)
                     }
-                    IconButton(onClick = { viewModel.performBatchAction("trash") }) {
+                    IconButton(onClick = { showTrashConfirm = true }) {
                         Icon(Icons.Default.Delete, contentDescription = "Move to Trash", tint = colors.danger)
                     }
                 }
@@ -160,12 +223,13 @@ fun PhotosTimelineScreen(
                             fontWeight = FontWeight.Bold,
                             color = colors.textMain
                         )
+                        val subtitle = when {
+                            !state.hasActiveSession -> "${allItems.size} on-device items · Local-First Mode"
+                            state.onThisDayCount > 0 -> "${allItems.size} items · ${state.onThisDayCount} On This Day"
+                            else -> "${allItems.size} unified memories"
+                        }
                         Text(
-                            text = if (state.onThisDayCount > 0) {
-                                "${allAssets.size} items · ${state.onThisDayCount} On This Day"
-                            } else {
-                                "${allAssets.size} zero-knowledge memories"
-                            },
+                            text = subtitle,
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.textSecondary
                         )
@@ -174,10 +238,12 @@ fun PhotosTimelineScreen(
                         Icon(Icons.Default.Search, contentDescription = "Search metadata", tint = colors.textSecondary)
                     }
                     IconButton(onClick = viewModel::refreshVault) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Sync vault", tint = colors.textSecondary)
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh gallery", tint = colors.textSecondary)
                     }
-                    IconButton(onClick = onRetractClick) {
-                        Icon(Icons.Default.Lock, contentDescription = "Lock Shell", tint = colors.primaryAccent)
+                    if (state.hasActiveSession) {
+                        IconButton(onClick = onRetractClick) {
+                            Icon(Icons.Default.Lock, contentDescription = "Lock Shell", tint = colors.primaryAccent)
+                        }
                     }
                 }
             }
@@ -188,7 +254,7 @@ fun PhotosTimelineScreen(
                 OutlinedTextField(
                     value = state.searchQuery,
                     onValueChange = viewModel::updateSearchQuery,
-                    placeholder = { Text("Search filename, camera, or #tags…") },
+                    placeholder = { Text("Search filename, folder, camera, or #tags…") },
                     singleLine = true,
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
@@ -250,6 +316,41 @@ fun PhotosTimelineScreen(
                 }
             }
 
+            if (!state.hasMediaPermission) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.bgSurface)
+                        .border(1.dp, colors.primaryAccent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "View Device Photos & Videos",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textMain
+                        )
+                        Text(
+                            text = "Grant media access to browse local folders and see backup badges.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = { requestMediaPermissions() },
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.primaryAccent),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text("Allow")
+                    }
+                }
+            }
+
             if (state.dayGroups.isEmpty() && !state.isSyncing) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
@@ -264,12 +365,16 @@ fun PhotosTimelineScreen(
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
-                            text = "Your Sovereign Vault is Empty",
+                            text = if (state.hasMediaPermission) "No Photos or Videos Yet" else "Local-First Gallery Ready",
                             style = MaterialTheme.typography.titleMedium,
                             color = colors.textMain
                         )
                         Text(
-                            text = "Tap + to encrypt photos & videos client-side (HC01 4 MiB stream) before upload.",
+                            text = if (state.hasActiveSession) {
+                                "Allow device media access or tap + to encrypt photos & videos client-side before upload."
+                            } else {
+                                "Allow device media access above to browse locally, or connect a HermitCloud server in Settings."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textSecondary
                         )
@@ -297,24 +402,25 @@ fun PhotosTimelineScreen(
                             )
                         }
                         items(
-                            items = group.assets,
+                            items = group.items,
                             key = { it.id }
-                        ) { asset ->
-                            val isSelected = state.selectedIds.contains(asset.id)
-                            DecryptedThumbTile(
-                                asset = asset,
-                                thumbnailCache = viewModel.container.thumbnailCache,
+                        ) { item ->
+                            val isSelected = state.selectedIds.contains(item.id)
+                            GalleryThumbTile(
+                                item = item,
+                                localThumbnailLoader = viewModel.container.localThumbnailLoader,
+                                remoteThumbnailCache = viewModel.container.thumbnailCache,
                                 shellKey = shellKey,
                                 isSelected = isSelected,
                                 selectionMode = selectionMode,
                                 onClick = {
                                     if (selectionMode) {
-                                        viewModel.toggleSelect(asset.id)
+                                        viewModel.toggleSelect(item.id)
                                     } else {
-                                        onOpenAsset(asset.id)
+                                        onOpenAsset(item.id)
                                     }
                                 },
-                                onLongClick = { viewModel.toggleSelect(asset.id) }
+                                onLongClick = { viewModel.toggleSelect(item.id) }
                             )
                         }
                     }
@@ -335,7 +441,7 @@ fun PhotosTimelineScreen(
                         for (album in state.albums) {
                             TextButton(
                                 onClick = {
-                                    viewModel.addSelectedToAlbum(album.id)
+                                    viewModel.addSelectedToAlbum(album.id, allItems)
                                     showAlbumPicker = false
                                 },
                                 modifier = Modifier.fillMaxWidth()
@@ -351,30 +457,32 @@ fun PhotosTimelineScreen(
             }
         )
     }
-}
 
-@Composable
-private fun YearFilterChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    val colors = LocalHermitColors.current
-    val shape = RoundedCornerShape(8.dp)
-    Box(
-        modifier = Modifier
-            .heightIn(min = 36.dp)
-            .clip(shape)
-            .background(if (selected) colors.primaryAccent.copy(alpha = 0.18f) else colors.bgSurface)
-            .border(1.dp, if (selected) colors.primaryAccent else colors.borderSubtle, shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (selected) colors.primaryAccent else colors.textSecondary
+    if (showTrashConfirm) {
+        val selectedItems = allItems.filter { it.id in state.selectedIds }
+        TrashConfirmDialog(
+            items = selectedItems,
+            onDismiss = { showTrashConfirm = false },
+            onConfirm = { alsoDeleteDevice ->
+                showTrashConfirm = false
+                viewModel.performBatchAction("trash", allItems)
+                val localUris = selectedItems.mapNotNull { item ->
+                    val local = item.localItem ?: return@mapNotNull null
+                    if (item.remoteAsset == null || alsoDeleteDevice) local.uri else null
+                }
+                if (localUris.isNotEmpty()) {
+                    val sender = LocalTrashHelper.createTrashIntentSender(context, localUris, trashed = true)
+                    if (sender != null) {
+                        viewModel.container.vaultLockManager.suppressNextBackgroundLockOnce()
+                        osTrashLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                    } else {
+                        scope.launch {
+                            LocalTrashHelper.deleteLegacyLocalUris(context, localUris)
+                            viewModel.container.localMediaRepository.notifyMediaChanged()
+                        }
+                    }
+                }
+            }
         )
     }
 }

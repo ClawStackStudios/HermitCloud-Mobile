@@ -6,8 +6,10 @@ import com.clawstack.hermitcloud.crypto.VaultLockManager
 import com.clawstack.hermitcloud.data.local.HermitCloudDatabase
 import com.clawstack.hermitcloud.data.local.SettingsRepository
 import com.clawstack.hermitcloud.data.local.ThumbnailCacheManager
+import com.clawstack.hermitcloud.data.media.LocalThumbnailLoader
 import com.clawstack.hermitcloud.data.remote.HermitCloudApiClient
 import com.clawstack.hermitcloud.data.repository.AutoBackupWorker
+import com.clawstack.hermitcloud.data.repository.LocalMediaRepository
 import com.clawstack.hermitcloud.data.repository.MediaUploadManager
 import com.clawstack.hermitcloud.data.repository.VaultRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +23,8 @@ interface AppContainer {
     val database: HermitCloudDatabase
     val apiClient: HermitCloudApiClient
     val thumbnailCache: ThumbnailCacheManager
+    val localThumbnailLoader: LocalThumbnailLoader
+    val localMediaRepository: LocalMediaRepository
     val vaultRepository: VaultRepository
     val mediaUploadManager: MediaUploadManager
     val hasActiveSession: StateFlow<Boolean>
@@ -68,6 +72,14 @@ class DefaultAppContainer(context: Context) : AppContainer {
         ThumbnailCacheManager(appContext, apiClient)
     }
 
+    override val localThumbnailLoader: LocalThumbnailLoader by lazy {
+        LocalThumbnailLoader(appContext)
+    }
+
+    override val localMediaRepository: LocalMediaRepository by lazy {
+        LocalMediaRepository(appContext, database.localMediaStateDao())
+    }
+
     override val vaultRepository: VaultRepository by lazy {
         VaultRepository(deviceVault, database, apiClient, thumbnailCache)
     }
@@ -86,8 +98,12 @@ class DefaultAppContainer(context: Context) : AppContainer {
         if (panicWipe) {
             deviceVault.panicWipeAll()
             appContext.deleteDatabase(HermitCloudDatabase.DB_NAME)
+            vaultLockManager.markUnlocked()
         } else {
             deviceVault.clearSession()
+            if (!deviceVault.hasPinConfigured()) {
+                vaultLockManager.markUnlocked()
+            }
         }
         _hasActiveSession.value = false
     }

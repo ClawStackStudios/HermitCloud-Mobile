@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -32,7 +33,8 @@ import java.nio.charset.StandardCharsets
 fun GatewayScreen(
     viewModel: GatewayViewModel,
     allowSelfSigned: Boolean,
-    onAuthenticated: () -> Unit
+    onAuthenticated: () -> Unit,
+    onBackClick: (() -> Unit)? = null
 ) {
     val state by viewModel.uiState.collectAsState()
     val colors = LocalHermitColors.current
@@ -82,6 +84,15 @@ fun GatewayScreen(
     ) {
         // Brand Header
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onBackClick != null) {
+                IconButton(onClick = onBackClick) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back to Settings",
+                        tint = colors.textMain
+                    )
+                }
+            }
             Box(
                 modifier = Modifier
                     .size(44.dp)

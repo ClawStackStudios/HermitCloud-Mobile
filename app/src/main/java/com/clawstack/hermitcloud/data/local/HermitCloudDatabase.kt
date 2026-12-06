@@ -10,10 +10,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.clawstack.hermitcloud.data.local.dao.AlbumDao
 import com.clawstack.hermitcloud.data.local.dao.AssetDao
 import com.clawstack.hermitcloud.data.local.dao.BackedUpMediaDao
+import com.clawstack.hermitcloud.data.local.dao.LocalMediaStateDao
 import com.clawstack.hermitcloud.data.local.dao.UploadQueueDao
 import com.clawstack.hermitcloud.data.local.entities.AlbumEntity
 import com.clawstack.hermitcloud.data.local.entities.AssetEntity
 import com.clawstack.hermitcloud.data.local.entities.BackedUpMediaEntity
+import com.clawstack.hermitcloud.data.local.entities.LocalMediaStateEntity
 import com.clawstack.hermitcloud.data.local.entities.UploadQueueEntity
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
@@ -26,15 +28,17 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         AssetEntity::class,
         AlbumEntity::class,
         BackedUpMediaEntity::class,
+        LocalMediaStateEntity::class,
         UploadQueueEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class HermitCloudDatabase : RoomDatabase() {
     abstract fun assetDao(): AssetDao
     abstract fun albumDao(): AlbumDao
     abstract fun backedUpMediaDao(): BackedUpMediaDao
+    abstract fun localMediaStateDao(): LocalMediaStateDao
     abstract fun uploadQueueDao(): UploadQueueDao
 
     companion object {
@@ -90,6 +94,24 @@ abstract class HermitCloudDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE backed_up_media ADD COLUMN remote_asset_id TEXT"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS local_media_state (
+                        media_store_key TEXT NOT NULL PRIMARY KEY,
+                        is_favorite INTEGER NOT NULL DEFAULT 0,
+                        archived_at TEXT,
+                        hidden_from_timeline_at TEXT
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var instance: HermitCloudDatabase? = null
 
@@ -111,7 +133,7 @@ abstract class HermitCloudDatabase : RoomDatabase() {
 
         fun getInMemoryDatabase(context: Context): HermitCloudDatabase {
             return Room.inMemoryDatabaseBuilder(context, HermitCloudDatabase::class.java)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .allowMainThreadQueries()
                 .build()
         }
@@ -122,7 +144,7 @@ abstract class HermitCloudDatabase : RoomDatabase() {
                 HermitCloudDatabase::class.java,
                 DB_NAME
             )
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .fallbackToDestructiveMigration(true)
 
             if (!isRobolectric() && passphraseBytes.isNotEmpty()) {

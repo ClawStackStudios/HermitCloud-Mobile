@@ -124,4 +124,37 @@ class UploadPipelineTest {
         repo.setTrashRetentionDays(45)
         assertEquals(30, repo.readCurrent().trashRetentionDays)
     }
+
+    @Test
+    fun localOnlyPinLockAndCooldownWorkWithoutServerSession() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vault = EncryptedDeviceVault(context)
+        vault.panicWipeAll()
+
+        assertFalse(vault.hasConfiguredSession())
+        assertFalse(vault.isLockArmed())
+
+        PinAuthManager.enrollPin("246810", vault)
+        assertTrue(vault.hasPinConfigured())
+        assertTrue(vault.isLockArmed())
+
+        val lockManager = VaultLockManager(vault)
+        assertTrue(lockManager.isLocked.value)
+
+        // Wrong attempts trigger 30s cooldown instead of permanent lockout when Local-Only
+        repeat(4) {
+            assertTrue(PinAuthManager.verifyPin("000000", vault) is PinVerifyResult.Invalid)
+        }
+        val fifth = PinAuthManager.verifyPin("000000", vault)
+        assertTrue(fifth is PinVerifyResult.Cooldown)
+
+        // Clearing cooldown allows valid PIN to unlock Local-Only mode without a ShellKey
+        vault.resetFailedPinAttempts()
+        assertEquals(PinVerifyResult.Success, PinAuthManager.verifyPin("246810", vault))
+        assertTrue(lockManager.unlockWithBiometricOrPinSuccess())
+        assertFalse(lockManager.isLocked.value)
+
+        lockManager.lockVaultNow()
+        assertTrue(lockManager.isLocked.value)
+    }
 }

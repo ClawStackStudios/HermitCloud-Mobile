@@ -1,9 +1,17 @@
 package com.clawstack.hermitcloud.ui.screens.trash
 
+import android.app.Activity
+import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,6 +20,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,9 +28,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.clawstack.hermitcloud.data.local.entities.AssetEntity
+import com.clawstack.hermitcloud.data.media.LocalTrashHelper
+import com.clawstack.hermitcloud.data.repository.LocalMediaItem
 import com.clawstack.hermitcloud.di.AppContainer
 import com.clawstack.hermitcloud.ui.components.DecryptedThumbTile
 import com.clawstack.hermitcloud.ui.theme.LocalHermitColors
@@ -38,21 +52,36 @@ fun TrashBinScreen(
     onBackClick: () -> Unit
 ) {
     val colors = LocalHermitColors.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isLocked by container.vaultLockManager.isLocked.collectAsState()
     val shellKey = remember(isLocked) { container.deviceVault.getUnlockedShellKey() }
 
-    val trashed by container.vaultRepository.observeTrashedAssets().collectAsState(initial = emptyList())
-    val appSettings by container.settingsRepository.settingsFlow.collectAsState(
-        initial = container.settingsRepository.latestSnapshot
-    )
+    val trashedCloud by container.vaultRepository.observeTrashedAssets().collectAsState(initial = emptyList())
+    var trashedLocal by remember { mutableStateOf<List<LocalMediaItem>>(emptyList()) }
+    var localRefreshTick by remember { mutableIntStateOf(0) }
 
     var selectedIds by remember { mutableStateOf(emptySet<String>()) }
-    var focusedAsset by remember { mutableStateOf<AssetEntity?>(null) }
+    var focusedCloudAsset by remember { mutableStateOf<AssetEntity?>(null) }
+    var focusedLocalItem by remember { mutableStateOf<LocalMediaItem?>(null) }
     var confirmEmptyTrash by remember { mutableStateOf(false) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
 
+    val osTrashLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            container.localMediaRepository.notifyMediaChanged()
+            localRefreshTick += 1
+        }
+    }
+
+    LaunchedEffect(localRefreshTick) {
+        trashedLocal = container.localMediaRepository.queryTrashedLocalMedia()
+    }
+
     val selectionMode = selectedIds.isNotEmpty()
+    val totalCount = trashedCloud.size + trashedLocal.size
 
     Column(
         modifier = Modifier
@@ -61,7 +90,6 @@ fun TrashBinScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // Header
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
@@ -88,7 +116,7 @@ fun TrashBinScreen(
                     color = colors.textMain
                 )
                 Text(
-                    text = "${trashed.size} server item(s) · Auto-purges after ${appSettings.trashRetentionDays} days",
+                    text = "${trashedCloud.size} cloud (60d) · ${trashedLocal.size} device (30d)",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.textSecondary
                 )
@@ -100,7 +128,7 @@ fun TrashBinScreen(
                         selectedIds = emptySet()
                         scope.launch {
                             container.vaultRepository.batchAssets(ids, "restore")
-                            statusBanner = "Restored ${ids.size} item(s) to Library"
+                            statusBanner = "Restored ${ids.size} cloud item(s) to Library"
                         }
                     }
                 ) {
@@ -110,49 +138,23 @@ fun TrashBinScreen(
         }
         HorizontalDivider(thickness = 1.dp, color = colors.borderSubtle)
 
-        // Device-photo safety + retention chips
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
+            val policyText = if (LocalTrashHelper.supportsOsTrash()) {
+                "Cloud Trash keeps server copies for 60 days. Device Trash (Android 11+) keeps local files for 30 days. " +
+                    "Tap an item to restore or delete permanently."
+            } else {
+                "Cloud Trash keeps server copies for 60 days. Note: Android 10 and below permanently delete local files immediately without an OS Trash."
+            }
             Text(
-                text = "Local device photos are never deleted — only server vault copies move here. " +
-                    "Tap an item to restore or purge, or long-press to multi-select.",
+                text = policyText,
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textSecondary
             )
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = "Keep for:",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.textSecondary
-                )
-                listOf(30, 60, 90).forEach { days ->
-                    FilterChip(
-                        selected = appSettings.trashRetentionDays == days,
-                        onClick = {
-                            scope.launch {
-                                container.settingsRepository.setTrashRetentionDays(days)
-                                runCatching {
-                                    container.apiClient.updateProfile(trashRetentionDays = days)
-                                }.onSuccess {
-                                    statusBanner = "Trash retention updated to $days days"
-                                }.onFailure {
-                                    statusBanner = "Saved locally; server sync pending"
-                                }
-                            }
-                        },
-                        label = { Text("${days}d") }
-                    )
-                }
-            }
 
             if (statusBanner != null) {
                 Text(
@@ -162,41 +164,44 @@ fun TrashBinScreen(
                 )
             }
 
-            if (trashed.isNotEmpty() && !selectionMode) {
+            if (trashedCloud.isNotEmpty() || trashedLocal.isNotEmpty()) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    OutlinedButton(
-                        onClick = {
-                            val ids = trashed.map { it.id }
-                            scope.launch {
-                                container.vaultRepository.batchAssets(ids, "restore")
-                                statusBanner = "Restored ${ids.size} item(s) to Library"
-                            }
-                        },
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Default.RestoreFromTrash, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Restore All")
+                    if (selectionMode) {
+                        OutlinedButton(
+                            onClick = {
+                                val ids = selectedIds.toList()
+                                selectedIds = emptySet()
+                                scope.launch {
+                                    container.vaultRepository.batchAssets(ids, "restore")
+                                    statusBanner = "Restored ${ids.size} cloud item(s)"
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.RestoreFromTrash, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Restore Selected")
+                        }
                     }
-                    Button(
-                        onClick = { confirmEmptyTrash = true },
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.danger),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Empty Trash")
+                    if (trashedCloud.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = { confirmEmptyTrash = true },
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.danger),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Empty Cloud Trash")
+                        }
                     }
                 }
             }
         }
 
-        if (trashed.isEmpty()) {
+        if (totalCount == 0) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -216,7 +221,7 @@ fun TrashBinScreen(
                         color = colors.textMain
                     )
                     Text(
-                        text = "Photos deleted from your vault stay recoverable here for ${appSettings.trashRetentionDays} days.",
+                        text = "Cloud copies stay recoverable for 60 days; Android 11+ device trash stays recoverable for 30 days.",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary
                     )
@@ -230,42 +235,87 @@ fun TrashBinScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                items(trashed, key = { it.id }) { asset ->
-                    val daysLeft = computeRemainingTrashDays(asset.trashedAt, appSettings.trashRetentionDays)
-                    Box {
-                        DecryptedThumbTile(
-                            asset = asset,
-                            thumbnailCache = container.thumbnailCache,
-                            shellKey = shellKey,
-                            isSelected = selectedIds.contains(asset.id),
-                            selectionMode = selectionMode,
-                            onClick = {
-                                if (selectionMode) {
-                                    selectedIds = if (selectedIds.contains(asset.id)) {
-                                        selectedIds - asset.id
-                                    } else {
-                                        selectedIds + asset.id
-                                    }
-                                } else {
-                                    focusedAsset = asset
-                                }
-                            },
-                            onLongClick = {
-                                selectedIds = selectedIds + asset.id
-                            }
+                if (trashedCloud.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "hdr_cloud_trash") {
+                        Text(
+                            text = "Cloud Vault Trash · 60-day retention (${trashedCloud.size})",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textSecondary,
+                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 2.dp)
                         )
-                        if (daysLeft != null) {
-                            Text(
-                                text = "${daysLeft}d left",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White,
-                                modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .padding(4.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Color.Black.copy(alpha = 0.65f))
-                                    .padding(horizontal = 5.dp, vertical = 2.dp)
+                    }
+                    items(trashedCloud, key = { "cloud_${it.id}" }) { asset ->
+                        val daysLeft = computeRemainingTrashDays(asset.trashedAt, LocalTrashHelper.CLOUD_TRASH_DAYS)
+                        Box {
+                            DecryptedThumbTile(
+                                asset = asset,
+                                thumbnailCache = container.thumbnailCache,
+                                shellKey = shellKey,
+                                isSelected = selectedIds.contains(asset.id),
+                                selectionMode = selectionMode,
+                                onClick = {
+                                    if (selectionMode) {
+                                        selectedIds = if (selectedIds.contains(asset.id)) selectedIds - asset.id else selectedIds + asset.id
+                                    } else {
+                                        focusedCloudAsset = asset
+                                    }
+                                },
+                                onLongClick = { selectedIds = selectedIds + asset.id }
                             )
+                            if (daysLeft != null) {
+                                TrashDaysBadge(daysLeft = daysLeft, modifier = Modifier.align(Alignment.BottomStart))
+                            }
+                        }
+                    }
+                }
+
+                if (trashedLocal.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "hdr_local_trash") {
+                        Text(
+                            text = "Device Storage Trash · 30-day OS retention (${trashedLocal.size})",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textSecondary,
+                            modifier = Modifier.padding(top = 12.dp, bottom = 6.dp, start = 2.dp)
+                        )
+                    }
+                    items(trashedLocal, key = { "local_${it.mediaStoreKey}" }) { item ->
+                        val daysLeft = computeLocalRemainingDays(item.dateExpiresSec)
+                        Box(
+                            modifier = Modifier
+                                .aspectRatio(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.bgElevated)
+                                .border(1.dp, colors.borderSubtle, RoundedCornerShape(8.dp))
+                                .clickable { focusedLocalItem = item }
+                        ) {
+                            var bmp by remember(item.mediaStoreKey) {
+                                mutableStateOf<Bitmap?>(container.localThumbnailLoader.getCachedBitmap(item.mediaStoreKey))
+                            }
+                            LaunchedEffect(item.mediaStoreKey, item.uri) {
+                                if (bmp == null) {
+                                    bmp = container.localThumbnailLoader.loadThumbnail(item.mediaStoreKey, item.uri, item.isVideo)
+                                }
+                            }
+                            if (bmp != null) {
+                                Image(
+                                    bitmap = bmp!!.asImageBitmap(),
+                                    contentDescription = item.fileName,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Photo,
+                                    contentDescription = null,
+                                    tint = colors.textMuted,
+                                    modifier = Modifier.align(Alignment.Center).size(20.dp)
+                                )
+                            }
+                            if (daysLeft != null) {
+                                TrashDaysBadge(daysLeft = daysLeft, modifier = Modifier.align(Alignment.BottomStart))
+                            }
                         }
                     }
                 }
@@ -273,26 +323,26 @@ fun TrashBinScreen(
         }
     }
 
-    focusedAsset?.let { asset ->
-        val daysLeft = computeRemainingTrashDays(asset.trashedAt, appSettings.trashRetentionDays)
+    focusedCloudAsset?.let { asset ->
+        val daysLeft = computeRemainingTrashDays(asset.trashedAt, LocalTrashHelper.CLOUD_TRASH_DAYS)
         AlertDialog(
-            onDismissRequest = { focusedAsset = null },
-            title = { Text("Trashed Server Copy") },
+            onDismissRequest = { focusedCloudAsset = null },
+            title = { Text("Trashed Cloud Copy") },
             text = {
                 val expiryText = if (daysLeft != null) {
                     "Auto-purges from server in $daysLeft day(s)."
                 } else {
-                    "Auto-purges after ${appSettings.trashRetentionDays} days."
+                    "Auto-purges after 60 days."
                 }
-                Text("$expiryText Your local device photo is untouched.")
+                Text("$expiryText Restoring returns it to your cloud library.")
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        focusedAsset = null
+                        focusedCloudAsset = null
                         scope.launch {
                             container.vaultRepository.batchAssets(listOf(asset.id), "restore")
-                            statusBanner = "Restored to Library"
+                            statusBanner = "Restored to Cloud Library"
                         }
                     }
                 ) {
@@ -303,7 +353,7 @@ fun TrashBinScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(
                         onClick = {
-                            focusedAsset = null
+                            focusedCloudAsset = null
                             scope.launch {
                                 container.vaultRepository.permanentlyDeleteAsset(asset.id)
                                 statusBanner = "Permanently removed from server vault"
@@ -312,9 +362,54 @@ fun TrashBinScreen(
                     ) {
                         Text("Delete Forever", color = colors.danger)
                     }
-                    TextButton(onClick = { focusedAsset = null }) {
-                        Text("Cancel")
+                    TextButton(onClick = { focusedCloudAsset = null }) { Text("Close") }
+                }
+            }
+        )
+    }
+
+    focusedLocalItem?.let { item ->
+        val daysLeft = computeLocalRemainingDays(item.dateExpiresSec)
+        AlertDialog(
+            onDismissRequest = { focusedLocalItem = null },
+            title = { Text("Trashed Device File") },
+            text = {
+                val expiryText = if (daysLeft != null) {
+                    "Android OS Trash will permanently remove this file in $daysLeft day(s)."
+                } else {
+                    "Android OS Trash keeps local items for 30 days."
+                }
+                Text(expiryText)
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        focusedLocalItem = null
+                        val sender = LocalTrashHelper.createTrashIntentSender(context, listOf(item.uri), trashed = false)
+                        if (sender != null) {
+                            container.vaultLockManager.suppressNextBackgroundLockOnce()
+                            osTrashLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                        }
                     }
+                ) {
+                    Text("Restore to Device")
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        onClick = {
+                            focusedLocalItem = null
+                            val sender = LocalTrashHelper.createPermanentDeleteIntentSender(context, listOf(item.uri))
+                            if (sender != null) {
+                                container.vaultLockManager.suppressNextBackgroundLockOnce()
+                                osTrashLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                            }
+                        }
+                    ) {
+                        Text("Delete Forever", color = colors.danger)
+                    }
+                    TextButton(onClick = { focusedLocalItem = null }) { Text("Close") }
                 }
             }
         )
@@ -323,22 +418,25 @@ fun TrashBinScreen(
     if (confirmEmptyTrash) {
         AlertDialog(
             onDismissRequest = { confirmEmptyTrash = false },
-            title = { Text("Permanently Purge Server Trash?") },
+            title = { Text("Empty Cloud Trash?") },
             text = {
-                Text("This permanently removes ${trashed.size} item(s) and their encrypted blobs from your server vault. Your local device photos are never deleted.")
+                Text("Permanently purge all ${trashedCloud.size} cloud item(s)? Local device photos will not be affected.")
             },
             confirmButton = {
                 Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.danger),
                     onClick = {
                         confirmEmptyTrash = false
+                        val ids = trashedCloud.map { it.id }
                         scope.launch {
-                            container.vaultRepository.emptyTrash()
-                            statusBanner = "Server Trash emptied"
+                            for (id in ids) {
+                                container.vaultRepository.permanentlyDeleteAsset(id)
+                            }
+                            statusBanner = "Cloud Trash emptied (${ids.size} purged)"
                         }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.danger)
+                    }
                 ) {
-                    Text("Purge Forever")
+                    Text("Empty Trash")
                 }
             },
             dismissButton = {
@@ -348,16 +446,35 @@ fun TrashBinScreen(
     }
 }
 
-private fun computeRemainingTrashDays(trashedAtIso: String?, retentionDays: Int): Long? {
+@Composable
+private fun TrashDaysBadge(daysLeft: Int, modifier: Modifier = Modifier) {
+    Text(
+        text = "${daysLeft}d left",
+        style = MaterialTheme.typography.labelSmall,
+        color = Color.White,
+        modifier = modifier
+            .padding(4.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color.Black.copy(alpha = 0.65f))
+            .padding(horizontal = 5.dp, vertical = 2.dp)
+    )
+}
+
+private fun computeRemainingTrashDays(trashedAtIso: String?, retentionDays: Int): Int? {
     if (trashedAtIso.isNullOrBlank()) return null
-    val trimmed = trashedAtIso.substringBefore('.').removeSuffix("Z")
-    val trashedMs = runCatching {
-        val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
+    return runCatching {
+        val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
         }
-        sdf.parse(trimmed)?.time
-    }.getOrNull() ?: return null
-    val expiresMs = trashedMs + TimeUnit.DAYS.toMillis(retentionDays.toLong())
-    val remainingMs = (expiresMs - System.currentTimeMillis()).coerceAtLeast(0L)
-    return TimeUnit.MILLISECONDS.toDays(remainingMs)
+        val clean = trashedAtIso.substringBefore(".").removeSuffix("Z")
+        val trashedMs = fmt.parse(clean)?.time ?: return null
+        val elapsedDays = TimeUnit.MILLISECONDS.toDays((System.currentTimeMillis() - trashedMs).coerceAtLeast(0L)).toInt()
+        (retentionDays - elapsedDays).coerceAtLeast(0)
+    }.getOrNull()
+}
+
+private fun computeLocalRemainingDays(dateExpiresSec: Long?): Int? {
+    if (dateExpiresSec == null || dateExpiresSec <= 0L) return null
+    val remainingSec = (dateExpiresSec - (System.currentTimeMillis() / 1000L)).coerceAtLeast(0L)
+    return TimeUnit.SECONDS.toDays(remainingSec).toInt().coerceAtLeast(0)
 }

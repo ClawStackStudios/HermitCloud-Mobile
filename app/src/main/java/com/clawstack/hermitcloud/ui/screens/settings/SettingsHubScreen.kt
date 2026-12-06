@@ -35,10 +35,12 @@ fun SettingsHubScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val settings by viewModel.appSettings.collectAsState()
+    val hasActiveSession by viewModel.container.hasActiveSession.collectAsState()
+    val hasPin = viewModel.container.deviceVault.hasPinConfigured()
     val colors = LocalHermitColors.current
 
     val username = state.me?.username ?: viewModel.container.deviceVault.getUsername() ?: "owner"
-    val serverUrl = viewModel.container.deviceVault.getServerUrl() ?: "Unconfigured"
+    val serverUrl = viewModel.container.deviceVault.getServerUrl() ?: "Local-Only"
 
     Column(
         modifier = Modifier
@@ -62,7 +64,7 @@ fun SettingsHubScreen(
                     color = colors.textMain
                 )
                 Text(
-                    text = "@$username · $serverUrl",
+                    text = if (hasActiveSession) "@$username · $serverUrl" else "Local-Only Gallery · No server connected",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.textSecondary
                 )
@@ -78,7 +80,11 @@ fun SettingsHubScreen(
                 icon = Icons.Default.Person,
                 tint = colors.primaryAccent,
                 title = "Profile & Storage Quota",
-                subtitle = state.me?.displayName?.ifBlank { "@$username" } ?: "@$username",
+                subtitle = if (hasActiveSession) {
+                    state.me?.displayName?.ifBlank { "@$username" } ?: "@$username"
+                } else {
+                    "Connect a server to manage cloud profile & quota"
+                },
                 onClick = onNavigateProfile
             )
             SettingsNavRow(
@@ -99,39 +105,51 @@ fun SettingsHubScreen(
                 icon = Icons.Default.CloudUpload,
                 tint = colors.primaryAccent,
                 title = "Server & Camera Auto-Backup",
-                subtitle = if (settings.autoBackupEnabled) "Auto-Backup ON" else "Manual Photo Picker only",
+                subtitle = when {
+                    !hasActiveSession -> "Local-only mode · Tap to connect server"
+                    settings.autoBackupEnabled -> "Connected · Auto-Backup ON"
+                    else -> "Connected · Manual Photo Picker only"
+                },
                 onClick = onNavigateServerBackup
             )
             SettingsNavRow(
                 icon = Icons.Default.Key,
                 tint = colors.agentAccent,
                 title = "LobsterKeys©™ (lb-)",
-                subtitle = "${state.lobsterKeys.count { it.revokedAt == null }} active Layer-2 agent keys",
+                subtitle = if (hasActiveSession) {
+                    "${state.lobsterKeys.count { it.revokedAt == null }} active Layer-2 agent keys"
+                } else {
+                    "Connect a server in Server & Auto-Backup to manage keys"
+                },
                 onClick = onNavigateLobsterKeys
             )
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
-                    onClick = { viewModel.container.vaultLockManager.lockVaultNow() },
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                ) {
-                    Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Lock Shell")
-                }
-                OutlinedButton(
-                    onClick = { viewModel.signOut(onLoggedOut) },
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                ) {
-                    Text("Sign Out", color = colors.danger)
+            if (hasActiveSession || hasPin) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { viewModel.container.vaultLockManager.lockVaultNow() },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Lock Shell")
+                    }
+                    if (hasActiveSession) {
+                        OutlinedButton(
+                            onClick = { viewModel.signOut(onLoggedOut) },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                        ) {
+                            Text("Disconnect", color = colors.danger)
+                        }
+                    }
                 }
             }
 

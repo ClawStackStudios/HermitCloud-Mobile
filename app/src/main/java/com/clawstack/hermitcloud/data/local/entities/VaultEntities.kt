@@ -92,7 +92,22 @@ data class BackedUpMediaEntity(
     @ColumnInfo(name = "date_modified_sec")
     val dateModifiedSec: Long = 0L,
     @ColumnInfo(name = "backed_up_at_ms")
-    val backedUpAtMs: Long
+    val backedUpAtMs: Long,
+    @ColumnInfo(name = "remote_asset_id")
+    val remoteAssetId: String? = null
+)
+
+@Entity(tableName = "local_media_state")
+data class LocalMediaStateEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "media_store_key")
+    val mediaStoreKey: String,
+    @ColumnInfo(name = "is_favorite")
+    val isFavorite: Boolean = false,
+    @ColumnInfo(name = "archived_at")
+    val archivedAt: String? = null,
+    @ColumnInfo(name = "hidden_from_timeline_at")
+    val hiddenFromTimelineAt: String? = null
 )
 
 @Entity(
