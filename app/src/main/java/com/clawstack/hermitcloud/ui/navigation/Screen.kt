@@ -9,7 +9,7 @@ sealed class Screen(val route: String) {
         fun createRoute(albumId: String): String = "album_detail/$albumId"
     }
     data object Lightbox : Screen("lightbox/{assetId}") {
-        fun createRoute(assetId: String): String = "lightbox/$assetId"
+        fun createRoute(assetId: String): String = "lightbox/${android.net.Uri.encode(assetId)}"
     }
     data object TrashBin : Screen("trash_bin")
     data object Settings : Screen("settings")

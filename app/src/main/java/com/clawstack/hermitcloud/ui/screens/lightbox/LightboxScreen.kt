@@ -1,18 +1,8 @@
 package com.clawstack.hermitcloud.ui.screens.lightbox
 
 import android.content.Intent
-import android.graphics.Bitmap
-import android.media.MediaPlayer
-import android.view.SurfaceHolder
-import android.view.SurfaceView
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculatePan
-import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -26,21 +16,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import com.clawstack.hermitcloud.crypto.PrivateAssetMeta
 import com.clawstack.hermitcloud.data.local.entities.AssetEntity
+import com.clawstack.hermitcloud.data.local.entities.BackedUpMediaEntity
+import com.clawstack.hermitcloud.data.repository.GalleryItem
+import com.clawstack.hermitcloud.data.repository.SyncStatus
+import com.clawstack.hermitcloud.data.repository.UploadOutcome
+import com.clawstack.hermitcloud.data.repository.mergeGalleryItems
 import com.clawstack.hermitcloud.di.AppContainer
 import com.clawstack.hermitcloud.ui.theme.AbyssalBaseDark
 import com.clawstack.hermitcloud.ui.theme.AbyssalBorderDark
 import com.clawstack.hermitcloud.ui.theme.AbyssalSurfaceDark
 import com.clawstack.hermitcloud.ui.theme.OceanCyan
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 @Composable
@@ -52,7 +43,17 @@ fun LightboxScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    val hasActiveSession by container.hasActiveSession.collectAsState()
+    val localMedia by container.localMediaRepository.observeLocalMedia().collectAsState(initial = emptyList())
+    val localStates by container.localMediaRepository.observeLocalMediaStates().collectAsState(initial = emptyMap())
     val libraryAssets by container.vaultRepository.observeLibraryAssets().collectAsState(initial = emptyList())
+
+    val ownerUuid = remember(hasActiveSession) { container.deviceVault.getOwnerUuid() }
+    val backedUpEntries by remember(ownerUuid) {
+        if (ownerUuid != null) container.database.backedUpMediaDao().observeAllBackedUp(ownerUuid)
+        else flowOf(emptyList())
+    }.collectAsState(initial = emptyList())
+
     var fallbackAsset by remember { mutableStateOf<AssetEntity?>(null) }
     var lookupDone by remember(assetId) { mutableStateOf(false) }
 
@@ -65,13 +66,43 @@ fun LightboxScreen(
         lookupDone = true
     }
 
-    val pagerAssets = remember(libraryAssets, fallbackAsset, assetId) {
-        if (libraryAssets.any { it.id == assetId }) {
-            libraryAssets
+    val mergedItems = remember(localMedia, libraryAssets, backedUpEntries, localStates) {
+        mergeGalleryItems(
+            localMedia = localMedia,
+            remoteAssets = libraryAssets,
+            backedUpEntries = backedUpEntries,
+            localStates = localStates
+        )
+    }
+
+    val pagerItems = remember(mergedItems, fallbackAsset, assetId) {
+        if (mergedItems.any { it.id == assetId }) {
+            mergedItems
         } else if (fallbackAsset != null) {
-            listOf(fallbackAsset!!)
+            val f = fallbackAsset!!
+            listOf(
+                GalleryItem(
+                    id = f.id,
+                    syncStatus = SyncStatus.CLOUD_ONLY,
+                    localItem = null,
+                    remoteAsset = f,
+                    capturedAtMs = f.capturedAtMs,
+                    capturedYear = f.capturedYear,
+                    capturedMonth = f.capturedMonth,
+                    capturedDay = f.capturedDay,
+                    isVideo = f.mediaKind == "video",
+                    durationMs = f.durationMs,
+                    fileName = f.fileName,
+                    cameraLabel = f.cameraLabel,
+                    tagsJson = f.tagsJson,
+                    isFavorite = f.isFavorite,
+                    width = f.width,
+                    height = f.height,
+                    sizeBytes = f.sizeBytes
+                )
+            )
         } else {
-            libraryAssets
+            mergedItems
         }
     }
 
@@ -82,7 +113,7 @@ fun LightboxScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        if (!lookupDone && pagerAssets.isEmpty()) {
+        if (!lookupDone && pagerItems.isEmpty()) {
             CircularProgressIndicator(
                 color = OceanCyan,
                 modifier = Modifier.align(Alignment.Center)
@@ -90,41 +121,42 @@ fun LightboxScreen(
             return@Box
         }
 
-        if (pagerAssets.isEmpty()) {
+        if (pagerItems.isEmpty()) {
             Text(
-                text = "Asset unavailable while locked",
+                text = "Media unavailable",
                 color = Color.White,
                 modifier = Modifier.align(Alignment.Center)
             )
             return@Box
         }
 
-        val initialIndex = remember(assetId) {
-            pagerAssets.indexOfFirst { it.id == assetId }.coerceAtLeast(0)
+        val initialIndex = remember(assetId, pagerItems.isNotEmpty()) {
+            pagerItems.indexOfFirst { it.id == assetId }.coerceAtLeast(0)
         }
         val pagerState = rememberPagerState(
-            initialPage = initialIndex.coerceAtMost((pagerAssets.size - 1).coerceAtLeast(0)),
-            pageCount = { pagerAssets.size }
+            initialPage = initialIndex.coerceAtMost((pagerItems.size - 1).coerceAtLeast(0)),
+            pageCount = { pagerItems.size }
         )
 
         var currentPageScale by remember { mutableFloatStateOf(1f) }
         var showInfoSheet by remember { mutableStateOf(false) }
         var privateMeta by remember { mutableStateOf<PrivateAssetMeta?>(null) }
+        var isUploadingSingle by remember { mutableStateOf(false) }
 
-        val current = pagerAssets.getOrNull(pagerState.currentPage)
+        val current = pagerItems.getOrNull(pagerState.currentPage)
 
         LaunchedEffect(pagerState.currentPage) {
             currentPageScale = 1f
         }
 
-        LaunchedEffect(current?.id) {
+        LaunchedEffect(current?.id, current?.remoteAsset?.id) {
             privateMeta = null
-            val target = current ?: return@LaunchedEffect
+            val remote = current?.remoteAsset ?: return@LaunchedEffect
             val shellKey = container.deviceVault.getUnlockedShellKey() ?: return@LaunchedEffect
             privateMeta = container.thumbnailCache.decryptAndCacheMeta(
-                assetId = target.id,
-                wrappedFek = target.wrappedFek,
-                privateExif = target.privateExif,
+                assetId = remote.id,
+                wrappedFek = remote.wrappedFek,
+                privateExif = remote.privateExif,
                 shellKey = shellKey
             )
         }
@@ -133,13 +165,13 @@ fun LightboxScreen(
             state = pagerState,
             beyondViewportPageCount = 1,
             userScrollEnabled = currentPageScale <= 1.01f,
-            key = { index -> pagerAssets[index].id },
+            key = { index -> pagerItems[index].id },
             modifier = Modifier.fillMaxSize()
         ) { page ->
-            val pageAsset = pagerAssets[page]
+            val pageItem = pagerItems[page]
             LightboxMediaPage(
                 container = container,
-                asset = pageAsset,
+                item = pageItem,
                 isActivePage = (page == pagerState.currentPage),
                 onScaleChanged = { newScale ->
                     if (page == pagerState.currentPage) {
@@ -169,20 +201,83 @@ fun LightboxScreen(
                     color = Color.White,
                     maxLines = 1
                 )
-                if (pagerAssets.size > 1) {
+                if (pagerItems.size > 1) {
                     Text(
-                        text = "${pagerState.currentPage + 1} / ${pagerAssets.size}",
+                        text = "${pagerState.currentPage + 1} / ${pagerItems.size}",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White.copy(alpha = 0.7f)
                     )
                 }
             }
             if (current != null) {
+                val isBackedUp = current.syncStatus != SyncStatus.LOCAL_ONLY
+                if (!isBackedUp && hasActiveSession && current.localItem != null) {
+                    IconButton(
+                        enabled = !isUploadingSingle,
+                        onClick = {
+                            val local = current.localItem
+                            val owner = container.deviceVault.getOwnerUuid() ?: return@IconButton
+                            scope.launch {
+                                isUploadingSingle = true
+                                container.deviceVault.withEphemeralKeys { shellKey, dedupKey ->
+                                    when (
+                                        val out = container.mediaUploadManager.uploadSingleUri(
+                                            uri = local.uri,
+                                            shellKey = shellKey,
+                                            dedupKey = dedupKey,
+                                            fallbackModifiedMs = local.dateTakenMs
+                                        )
+                                    ) {
+                                        is UploadOutcome.Uploaded -> container.database.backedUpMediaDao().markBackedUp(
+                                            BackedUpMediaEntity(
+                                                mediaStoreKey = local.mediaStoreKey,
+                                                ownerUuid = owner,
+                                                dedupHmac = out.dedupHmac,
+                                                dateModifiedSec = local.dateModifiedSec,
+                                                backedUpAtMs = System.currentTimeMillis(),
+                                                remoteAssetId = out.remoteAssetId
+                                            )
+                                        )
+                                        is UploadOutcome.Duplicate -> container.database.backedUpMediaDao().markBackedUp(
+                                            BackedUpMediaEntity(
+                                                mediaStoreKey = local.mediaStoreKey,
+                                                ownerUuid = owner,
+                                                dedupHmac = out.dedupHmac,
+                                                dateModifiedSec = local.dateModifiedSec,
+                                                backedUpAtMs = System.currentTimeMillis(),
+                                                remoteAssetId = out.remoteAssetId
+                                            )
+                                        )
+                                        is UploadOutcome.Failed -> Unit
+                                    }
+                                }
+                                container.vaultRepository.syncVault()
+                                isUploadingSingle = false
+                            }
+                        }
+                    ) {
+                        Icon(Icons.Default.CloudUpload, contentDescription = "Back Up Now", tint = OceanCyan)
+                    }
+                } else {
+                    Icon(
+                        imageVector = if (isBackedUp) Icons.Default.CloudDone else Icons.Default.CloudOff,
+                        contentDescription = if (isBackedUp) "Backed up" else "Local only",
+                        tint = if (isBackedUp) OceanCyan else Color.White.copy(alpha = 0.7f),
+                        modifier = Modifier.padding(horizontal = 6.dp).size(20.dp)
+                    )
+                }
+
                 IconButton(
                     onClick = {
                         scope.launch {
-                            val act = if (current.isFavorite) "unfavorite" else "favorite"
-                            container.vaultRepository.batchAssets(listOf(current.id), act)
+                            val remote = current.remoteAsset
+                            val local = current.localItem
+                            if (remote != null) {
+                                val act = if (current.isFavorite) "unfavorite" else "favorite"
+                                container.vaultRepository.batchAssets(listOf(remote.id), act)
+                            } else if (local != null) {
+                                container.localMediaRepository.toggleFavorite(local.mediaStoreKey)
+                            }
                         }
                     }
                 ) {
@@ -192,42 +287,57 @@ fun LightboxScreen(
                         tint = if (current.isFavorite) Color(0xFFF43F5E) else Color.White
                     )
                 }
+
                 IconButton(
                     onClick = {
-                        scope.launch {
-                            container.vaultRepository.createZeroKnowledgeAssetShare(current)
-                                .onSuccess { link ->
-                                    val send = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, link)
+                        val remote = current.remoteAsset
+                        val local = current.localItem
+                        if (remote != null) {
+                            scope.launch {
+                                container.vaultRepository.createZeroKnowledgeAssetShare(remote)
+                                    .onSuccess { link ->
+                                        val send = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, link)
+                                        }
+                                        context.startActivity(Intent.createChooser(send, "Share Zero-Knowledge Link"))
                                     }
-                                    context.startActivity(Intent.createChooser(send, "Share Zero-Knowledge Link"))
-                                }
+                            }
+                        } else if (local != null) {
+                            val send = Intent(Intent.ACTION_SEND).apply {
+                                type = local.mimeType
+                                putExtra(Intent.EXTRA_STREAM, local.uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(Intent.createChooser(send, "Share Media"))
                         }
                     }
                 ) {
-                    Icon(Icons.Default.Share, contentDescription = "Zero-knowledge Share", tint = Color.White)
+                    Icon(Icons.Default.Share, contentDescription = "Share", tint = Color.White)
                 }
+
                 IconButton(onClick = { showInfoSheet = !showInfoSheet }) {
-                    Icon(Icons.Default.Info, contentDescription = "EXIF & GPS Details", tint = OceanCyan)
+                    Icon(Icons.Default.Info, contentDescription = "Details", tint = OceanCyan)
                 }
-                IconButton(
-                    onClick = {
-                        scope.launch {
-                            val removingLast = pagerAssets.size <= 1
-                            container.vaultRepository.batchAssets(listOf(current.id), "trash")
-                            if (removingLast) {
-                                onBackClick()
+
+                if (current.remoteAsset != null) {
+                    IconButton(
+                        onClick = {
+                            val remoteId = current.remoteAsset.id
+                            scope.launch {
+                                val removingLast = pagerItems.size <= 1
+                                container.vaultRepository.batchAssets(listOf(remoteId), "trash")
+                                if (removingLast) onBackClick()
                             }
                         }
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = "Move to Trash", tint = Color(0xFFEF4444))
                     }
-                ) {
-                    Icon(Icons.Default.Delete, contentDescription = "Move to Trash", tint = Color(0xFFEF4444))
                 }
             }
         }
 
-        // Slide-up Layer-1 Decrypted EXIF & GPS Sheet
+        // Slide-up Metadata Sheet
         if (showInfoSheet && current != null) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -241,7 +351,11 @@ fun LightboxScreen(
                     .padding(16.dp)
             ) {
                 Text(
-                    text = "Decrypted Sovereign Metadata (Layer 1)",
+                    text = if (current.remoteAsset != null) {
+                        "Decrypted Sovereign Metadata (Layer 1)"
+                    } else {
+                        "Local Media Metadata (On-Device)"
+                    },
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = OceanCyan
@@ -255,7 +369,11 @@ fun LightboxScreen(
                     .joinToString(" ")
                     .ifBlank { current.cameraLabel }
                 if (cam.isNotBlank()) {
-                    Text("Camera: $cam", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.85f))
+                    Text(
+                        text = if (current.remoteAsset != null) "Camera: $cam" else "Folder: $cam",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.85f)
+                    )
                 }
                 val optics = listOfNotNull(
                     privateMeta?.fNumber?.let { "f/$it" },
@@ -263,7 +381,11 @@ fun LightboxScreen(
                     privateMeta?.iso?.let { "ISO $it" }
                 ).joinToString(" · ")
                 if (optics.isNotBlank()) {
-                    Text("Optics: $optics", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.85f))
+                    Text(
+                        text = "Optics: $optics",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.85f)
+                    )
                 }
                 if (privateMeta?.latitude != null && privateMeta?.longitude != null) {
                     Text(
@@ -273,213 +395,6 @@ fun LightboxScreen(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun LightboxMediaPage(
-    container: AppContainer,
-    asset: AssetEntity,
-    isActivePage: Boolean,
-    onScaleChanged: (Float) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var fullBitmap by remember(asset.id) { mutableStateOf<Bitmap?>(null) }
-    var isLoading by remember(asset.id) { mutableStateOf(asset.mediaKind != "video") }
-    var scale by remember(asset.id) { mutableFloatStateOf(1f) }
-    var offsetX by remember(asset.id) { mutableFloatStateOf(0f) }
-    var offsetY by remember(asset.id) { mutableFloatStateOf(0f) }
-
-    LaunchedEffect(isActivePage) {
-        if (!isActivePage && scale != 1f) {
-            scale = 1f
-            offsetX = 0f
-            offsetY = 0f
-        }
-    }
-
-    LaunchedEffect(asset.id) {
-        if (asset.mediaKind == "video") {
-            isLoading = false
-            return@LaunchedEffect
-        }
-        isLoading = true
-        fullBitmap = container.vaultRepository.loadFullPhotoBitmap(asset)
-        isLoading = false
-    }
-
-    DisposableEffect(asset.id) {
-        onDispose {
-            fullBitmap = null
-        }
-    }
-
-    Box(modifier = modifier) {
-        if (isLoading) {
-            CircularProgressIndicator(
-                color = OceanCyan,
-                modifier = Modifier.align(Alignment.Center)
-            )
-        } else if (asset.mediaKind == "video") {
-            EncryptedVideoPlayer(
-                container = container,
-                asset = asset,
-                isActivePage = isActivePage,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else if (fullBitmap != null) {
-            Image(
-                bitmap = fullBitmap!!.asImageBitmap(),
-                contentDescription = asset.fileName,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(asset.id) {
-                        detectTapGestures(
-                            onDoubleTap = {
-                                if (scale > 1.01f) {
-                                    scale = 1f
-                                    offsetX = 0f
-                                    offsetY = 0f
-                                } else {
-                                    scale = 2.5f
-                                }
-                                onScaleChanged(scale)
-                            }
-                        )
-                    }
-                    .pointerInput(asset.id) {
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false)
-                            do {
-                                val event = awaitPointerEvent()
-                                val pointerCount = event.changes.count { it.pressed }
-                                if (pointerCount >= 2 || scale > 1.01f) {
-                                    val zoom = event.calculateZoom()
-                                    val pan = event.calculatePan()
-                                    val nextScale = (scale * zoom).coerceIn(1f, 4f)
-                                    scale = nextScale
-                                    onScaleChanged(nextScale)
-                                    if (nextScale > 1.01f) {
-                                        offsetX += pan.x
-                                        offsetY += pan.y
-                                    } else {
-                                        offsetX = 0f
-                                        offsetY = 0f
-                                    }
-                                    event.changes.forEach { it.consume() }
-                                }
-                            } while (event.changes.any { it.pressed })
-                        }
-                    }
-                    .graphicsLayer(
-                        scaleX = scale,
-                        scaleY = scale,
-                        translationX = offsetX,
-                        translationY = offsetY
-                    )
-            )
-        } else {
-            Text(
-                text = "Unable to decrypt original stream",
-                color = Color.White.copy(alpha = 0.7f),
-                modifier = Modifier.align(Alignment.Center)
-            )
-        }
-    }
-}
-
-@Composable
-private fun EncryptedVideoPlayer(
-    container: AppContainer,
-    asset: AssetEntity,
-    isActivePage: Boolean,
-    modifier: Modifier = Modifier
-) {
-    var isPlaying by remember { mutableStateOf(false) }
-    val mediaPlayer = remember(asset.id) { MediaPlayer() }
-    val dataSource = remember(asset.id) { container.vaultRepository.buildStreamingVideoDataSource(asset) }
-
-    LaunchedEffect(isActivePage) {
-        if (!isActivePage) {
-            runCatching {
-                if (mediaPlayer.isPlaying) {
-                    mediaPlayer.pause()
-                }
-            }
-            isPlaying = false
-        }
-    }
-
-    DisposableEffect(asset.id) {
-        onDispose {
-            runCatching {
-                mediaPlayer.stop()
-            }
-            mediaPlayer.release()
-            dataSource?.close()
-        }
-    }
-
-    Box(modifier = modifier) {
-        if (dataSource != null) {
-            AndroidView(
-                factory = { ctx ->
-                    SurfaceView(ctx).apply {
-                        holder.addCallback(object : SurfaceHolder.Callback {
-                            override fun surfaceCreated(holder: SurfaceHolder) {
-                                runCatching {
-                                    mediaPlayer.reset()
-                                    mediaPlayer.setDataSource(dataSource)
-                                    mediaPlayer.setDisplay(holder)
-                                    mediaPlayer.setOnPreparedListener { mp ->
-                                        if (isActivePage) {
-                                            mp.start()
-                                            isPlaying = true
-                                        }
-                                    }
-                                    mediaPlayer.prepareAsync()
-                                }
-                            }
-
-                            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
-                            override fun surfaceDestroyed(holder: SurfaceHolder) {}
-                        })
-                    }
-                },
-                modifier = Modifier.fillMaxSize()
-            )
-
-            FloatingActionButton(
-                onClick = {
-                    runCatching {
-                        if (mediaPlayer.isPlaying) {
-                            mediaPlayer.pause()
-                            isPlaying = false
-                        } else {
-                            mediaPlayer.start()
-                            isPlaying = true
-                        }
-                    }
-                },
-                containerColor = Color.Black.copy(alpha = 0.65f),
-                contentColor = Color.White,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 24.dp)
-            ) {
-                Icon(
-                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = if (isPlaying) "Pause" else "Play"
-                )
-            }
-        } else {
-            Text(
-                text = "Encrypted video stream unavailable while locked",
-                color = Color.White,
-                modifier = Modifier.align(Alignment.Center)
-            )
         }
     }
 }
