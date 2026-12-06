@@ -365,25 +365,33 @@ fun LightboxScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White
                 )
-                if (current.cameraLabel.isNotBlank()) {
+                val cam = listOfNotNull(privateMeta?.make, privateMeta?.model)
+                    .joinToString(" ")
+                    .ifBlank { current.cameraLabel }
+                if (cam.isNotBlank()) {
                     Text(
-                        text = if (current.remoteAsset != null) "Camera: ${current.cameraLabel}" else "Folder: ${current.cameraLabel}",
+                        text = if (current.remoteAsset != null) "Camera: $cam" else "Folder: $cam",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.8f)
+                        color = Color.White.copy(alpha = 0.85f)
+                    )
+                }
+                val optics = listOfNotNull(
+                    privateMeta?.fNumber?.let { "f/$it" },
+                    privateMeta?.exposureTime?.let { "${it}s" },
+                    privateMeta?.iso?.let { "ISO $it" }
+                ).joinToString(" · ")
+                if (optics.isNotBlank()) {
+                    Text(
+                        text = "Optics: $optics",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.85f)
                     )
                 }
                 if (privateMeta?.latitude != null && privateMeta?.longitude != null) {
                     Text(
-                        text = "GPS (Client-Decrypted): ${"%.5f".format(privateMeta!!.latitude)}, ${"%.5f".format(privateMeta!!.longitude)}",
+                        text = "GPS (Client-Only E2EE): %.5f, %.5f".format(privateMeta!!.latitude, privateMeta!!.longitude),
                         style = MaterialTheme.typography.bodySmall,
-                        color = OceanCyan
-                    )
-                }
-                if (!privateMeta?.capturedIso.isNullOrBlank()) {
-                    Text(
-                        text = "Captured ISO: ${privateMeta!!.capturedIso}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.6f)
+                        color = Color(0xFF10B981)
                     )
                 }
             }

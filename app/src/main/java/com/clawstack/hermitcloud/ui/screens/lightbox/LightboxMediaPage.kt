@@ -74,7 +74,7 @@ fun LightboxMediaPage(
             isLoading = true
             originalBitmap = when {
                 local != null -> decodeSampledLocalBitmap(context, local.uri, maxDimPx = 2048)
-                remote != null -> container.vaultRepository.loadDecryptedOriginal(remote).getOrNull()
+                remote != null -> container.vaultRepository.loadFullPhotoBitmap(remote)
                 else -> null
             }
             isLoading = false
