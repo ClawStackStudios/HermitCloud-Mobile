@@ -87,10 +87,31 @@ class VaultLockAndPinTest {
             assertEquals(4 - attempt, (bad as PinVerifyResult.Invalid).remainingAttempts)
         }
 
-        val fifth = PinAuthManager.verifyPin("000000", vault, maxAttempts = 5)
-        assertEquals(PinVerifyResult.LockedOut(5), fifth)
+        val fifthLocal = PinAuthManager.verifyPin("000000", vault, maxAttempts = 5)
+        assertTrue(fifthLocal is PinVerifyResult.Cooldown)
 
-        // Even valid PIN remains locked out until cleared or re-enrolled
+        // Even valid PIN remains in cooldown until timer expires or reset
+        val duringCooldown = PinAuthManager.verifyPin("739182", vault, maxAttempts = 5)
+        assertTrue(duringCooldown is PinVerifyResult.Cooldown)
+
+        // With a configured server session, 5 wrong attempts enforce LockedOut(5) until hu- ClawKey recovery
+        vault.resetFailedPinAttempts()
+        val huKey = ClawCrypto.generateClawKey()
+        val ownerUuid = ClawCrypto.generateUuid()
+        vault.saveSession(
+            token = "tok",
+            serverUrl = "https://vault.local:6767",
+            ownerUuid = ownerUuid,
+            username = "lucas",
+            hashedKey = ClawCrypto.sha256Hex(huKey),
+            shellKey = ShellCryptionEngine.deriveShellKey(huKey, ownerUuid),
+            dedupKey = AssetStreamCrypto.deriveDedupKey(huKey, ownerUuid)
+        )
+        repeat(4) {
+            assertTrue(PinAuthManager.verifyPin("000000", vault, maxAttempts = 5) is PinVerifyResult.Invalid)
+        }
+        val fifthSynced = PinAuthManager.verifyPin("000000", vault, maxAttempts = 5)
+        assertEquals(PinVerifyResult.LockedOut(5), fifthSynced)
         val afterLockout = PinAuthManager.verifyPin("739182", vault, maxAttempts = 5)
         assertEquals(PinVerifyResult.LockedOut(5), afterLockout)
     }
