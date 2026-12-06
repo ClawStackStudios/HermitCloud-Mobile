@@ -60,7 +60,7 @@ class GalleryMergeTest {
             sizeBytes = 2048L,
             width = 4000,
             height = 3000,
-            durationMs = null,
+            durationMs = 0L,
             capturedAtMs = 2_000_000L,
             capturedYear = 2026,
             capturedMonth = 12,
@@ -73,7 +73,8 @@ class GalleryMergeTest {
             thumbBlobId = "t-20",
             origBlobId = "o-20",
             wrappedFek = "w-20",
-            privateExif = "e-20"
+            privateExif = "e-20",
+            updatedAt = "2026-12-05T00:00:00Z"
         )
         val remoteCloudOnly = remoteSynced.copy(
             id = "asset-99",
