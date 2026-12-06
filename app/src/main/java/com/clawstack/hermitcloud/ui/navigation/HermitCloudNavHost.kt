@@ -92,6 +92,9 @@ fun HermitCloudNavHost(
                 onOpenAlbum = { albumId ->
                     navController.navigate(Screen.AlbumDetail.createRoute(albumId))
                 },
+                onOpenDeviceFolder = { bucketId ->
+                    navController.navigate(Screen.DeviceFolderDetail.createRoute(bucketId))
+                },
                 onOpenTrash = {
                     navController.navigate(Screen.TrashBin.route)
                 }
@@ -114,6 +117,22 @@ fun HermitCloudNavHost(
             AlbumDetailScreen(
                 container = container,
                 albumId = albumId,
+                compactGrid = appSettings.compactGrid,
+                onBackClick = { navController.popBackStack() },
+                onOpenAsset = { assetId ->
+                    navController.navigate(Screen.Lightbox.createRoute(assetId))
+                }
+            )
+        }
+
+        composable(
+            route = Screen.DeviceFolderDetail.route,
+            arguments = listOf(navArgument("bucketId") { type = NavType.StringType })
+        ) { entry ->
+            val bucketId = entry.arguments?.getString("bucketId") ?: ""
+            com.clawstack.hermitcloud.ui.screens.albums.DeviceFolderDetailScreen(
+                container = container,
+                bucketId = bucketId,
                 compactGrid = appSettings.compactGrid,
                 onBackClick = { navController.popBackStack() },
                 onOpenAsset = { assetId ->
