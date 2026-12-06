@@ -31,8 +31,8 @@ fun HermitCloudNavHost(
     startDestination: String,
     modifier: Modifier = Modifier
 ) {
-    fun resetToGateway() {
-        navController.navigate(Screen.Gateway.route) {
+    fun stayLocalAfterDisconnect() {
+        navController.navigate(Screen.Timeline.route) {
             popUpTo(0) { inclusive = true }
         }
     }
@@ -49,9 +49,12 @@ fun HermitCloudNavHost(
             GatewayScreen(
                 viewModel = vm,
                 allowSelfSigned = appSettings.allowSelfSignedCerts,
+                onBackClick = { navController.popBackStack() },
                 onAuthenticated = {
-                    navController.navigate(Screen.Timeline.route) {
-                        popUpTo(Screen.Gateway.route) { inclusive = true }
+                    if (!navController.popBackStack()) {
+                        navController.navigate(Screen.Timeline.route) {
+                            popUpTo(Screen.Gateway.route) { inclusive = true }
+                        }
                     }
                 }
             )
@@ -142,7 +145,7 @@ fun HermitCloudNavHost(
                 onNavigateSecurity = { navController.navigate(Screen.SettingsSecurity.route) },
                 onNavigateServerBackup = { navController.navigate(Screen.SettingsServerBackup.route) },
                 onNavigateLobsterKeys = { navController.navigate(Screen.SettingsLobsterKeys.route) },
-                onLoggedOut = ::resetToGateway
+                onLoggedOut = {}
             )
         }
 
@@ -167,7 +170,7 @@ fun HermitCloudNavHost(
             SettingsSecurityScreen(
                 viewModel = vm,
                 onBackClick = { navController.popBackStack() },
-                onPanicWipeDone = ::resetToGateway
+                onPanicWipeDone = ::stayLocalAfterDisconnect
             )
         }
 
@@ -178,7 +181,8 @@ fun HermitCloudNavHost(
             SettingsServerBackupScreen(
                 viewModel = vm,
                 onBackClick = { navController.popBackStack() },
-                onOpenTrash = { navController.navigate(Screen.TrashBin.route) }
+                onOpenTrash = { navController.navigate(Screen.TrashBin.route) },
+                onConnectServer = { navController.navigate(Screen.Gateway.route) }
             )
         }
 

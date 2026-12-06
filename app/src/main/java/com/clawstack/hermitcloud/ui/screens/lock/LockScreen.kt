@@ -94,6 +94,8 @@ fun LockScreen(
                 )
             }
 
+            val hasServerSession = remember { container.deviceVault.hasConfiguredSession() }
+
             Text(
                 text = "Shell Locked",
                 style = MaterialTheme.typography.headlineSmall,
@@ -101,7 +103,11 @@ fun LockScreen(
                 color = colors.textMain
             )
             Text(
-                text = "@${container.deviceVault.getUsername() ?: "owner"} · Decrypted bitmaps purged from RAM",
+                text = if (hasServerSession) {
+                    "@${container.deviceVault.getUsername() ?: "owner"} · Decrypted bitmaps purged from RAM"
+                } else {
+                    "Local Gallery · Enter PIN or Biometrics to unlock"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textSecondary
             )
@@ -134,6 +140,10 @@ fun LockScreen(
                                         enteredPin = ""
                                         statusMessage = "Incorrect PIN (${res.remainingAttempts} attempts remaining)"
                                     }
+                                    is PinVerifyResult.Cooldown -> {
+                                        enteredPin = ""
+                                        statusMessage = "Too many attempts — try again in ${res.remainingSeconds}s"
+                                    }
                                     is PinVerifyResult.LockedOut -> {
                                         enteredPin = ""
                                         statusMessage = "PIN locked out — unseal with your hu- ClawKey"
@@ -162,24 +172,26 @@ fun LockScreen(
                 ) {
                     Icon(Icons.Default.Fingerprint, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Claw In with Biometrics")
+                    Text("Unlock with Biometrics")
                 }
             }
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.padding(top = 8.dp)
-            ) {
-                TextButton(onClick = { showClawKeyDialog = true }) {
-                    Text("Use ClawKey©™", color = colors.primaryAccent)
-                }
-                TextButton(
-                    onClick = {
-                        container.performLogoutOrWipe(panicWipe = false)
-                        onFallbackLogout()
-                    }
+            if (hasServerSession) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(top = 8.dp)
                 ) {
-                    Text("Sign Out", color = colors.danger)
+                    TextButton(onClick = { showClawKeyDialog = true }) {
+                        Text("Use ClawKey©™", color = colors.primaryAccent)
+                    }
+                    TextButton(
+                        onClick = {
+                            container.performLogoutOrWipe(panicWipe = false)
+                            onFallbackLogout()
+                        }
+                    ) {
+                        Text("Disconnect Server", color = colors.danger)
+                    }
                 }
             }
         }

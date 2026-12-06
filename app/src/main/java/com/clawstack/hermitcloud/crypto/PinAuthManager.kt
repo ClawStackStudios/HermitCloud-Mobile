@@ -34,7 +34,14 @@ object PinAuthManager {
         val saltB64 = vault.getPinSalt() ?: return@withContext PinVerifyResult.NotConfigured
         val expectedHashB64 = vault.getPinHash() ?: return@withContext PinVerifyResult.NotConfigured
 
-        if (vault.getFailedPinAttempts() >= maxAttempts) {
+        val now = System.currentTimeMillis()
+        val cooldownUntil = vault.getPinCooldownUntilMs()
+        if (!vault.hasConfiguredSession() && cooldownUntil > now) {
+            val secs = (((cooldownUntil - now) + 999L) / 1000L).toInt().coerceAtLeast(1)
+            return@withContext PinVerifyResult.Cooldown(secs)
+        }
+
+        if (vault.hasConfiguredSession() && vault.getFailedPinAttempts() >= maxAttempts) {
             return@withContext PinVerifyResult.LockedOut(maxAttempts)
         }
 
@@ -48,12 +55,20 @@ object PinAuthManager {
         } else {
             val attempts = vault.incrementFailedPinAttempts()
             if (attempts >= maxAttempts) {
-                PinVerifyResult.LockedOut(maxAttempts)
+                if (vault.hasConfiguredSession()) {
+                    PinVerifyResult.LockedOut(maxAttempts)
+                } else {
+                    vault.setPinCooldownUntilMs(now + LOCAL_COOLDOWN_MS)
+                    vault.incrementFailedPinAttempts() // keep counter >= maxAttempts until reset
+                    PinVerifyResult.Cooldown((LOCAL_COOLDOWN_MS / 1000L).toInt())
+                }
             } else {
                 PinVerifyResult.Invalid(remainingAttempts = maxAttempts - attempts)
             }
         }
     }
+
+    private const val LOCAL_COOLDOWN_MS = 30_000L
 
     private fun derivePinHash(pinChars: CharArray, salt: ByteArray): ByteArray {
         val spec = PBEKeySpec(pinChars, salt, PBKDF2_ITERATIONS, KEY_LENGTH_BITS)
@@ -70,5 +85,6 @@ sealed interface PinVerifyResult {
     data object Success : PinVerifyResult
     data object NotConfigured : PinVerifyResult
     data class Invalid(val remainingAttempts: Int) : PinVerifyResult
+    data class Cooldown(val remainingSeconds: Int) : PinVerifyResult
     data class LockedOut(val maxAttempts: Int) : PinVerifyResult
 }

@@ -26,7 +26,10 @@ class VaultLockManager(
     private val deviceVault: EncryptedDeviceVault,
     private val clockMillis: () -> Long = { System.currentTimeMillis() }
 ) {
-    private val _isLocked = MutableStateFlow(deviceVault.hasConfiguredSession() && deviceVault.getUnlockedShellKey() == null)
+    private val _isLocked = MutableStateFlow(
+        deviceVault.isLockArmed() &&
+            (!deviceVault.hasConfiguredSession() || deviceVault.getUnlockedShellKey() == null)
+    )
     val isLocked: StateFlow<Boolean> = _isLocked.asStateFlow()
 
     @Volatile
@@ -53,7 +56,7 @@ class VaultLockManager(
         for (listener in lockListeners) {
             runCatching { listener() }
         }
-        if (deviceVault.hasConfiguredSession()) {
+        if (deviceVault.isLockArmed()) {
             _isLocked.value = true
         }
     }
@@ -65,6 +68,10 @@ class VaultLockManager(
     }
 
     fun unlockWithBiometricOrPinSuccess(): Boolean {
+        if (!deviceVault.hasConfiguredSession()) {
+            markUnlocked()
+            return true
+        }
         val ok = deviceVault.unsealKeysIntoMemory()
         if (ok) {
             markUnlocked()
@@ -82,7 +89,7 @@ class VaultLockManager(
     }
 
     fun onAppBackgrounded() {
-        if (!deviceVault.hasConfiguredSession()) return
+        if (!deviceVault.isLockArmed()) return
         if (suppressNextBackgroundLock) {
             suppressNextBackgroundLock = false
             return
@@ -95,8 +102,8 @@ class VaultLockManager(
     }
 
     fun onAppForegrounded() {
-        if (!deviceVault.hasConfiguredSession()) return
-        if (deviceVault.getUnlockedShellKey() == null) {
+        if (!deviceVault.isLockArmed()) return
+        if (deviceVault.hasConfiguredSession() && deviceVault.getUnlockedShellKey() == null) {
             _isLocked.value = true
             return
         }

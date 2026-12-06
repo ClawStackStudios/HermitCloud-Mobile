@@ -209,10 +209,12 @@ fun SettingsAppearanceScreen(
 fun SettingsServerBackupScreen(
     viewModel: SettingsViewModel,
     onBackClick: () -> Unit,
-    onOpenTrash: () -> Unit = {}
+    onOpenTrash: () -> Unit = {},
+    onConnectServer: () -> Unit = {}
 ) {
     val settings by viewModel.appSettings.collectAsState()
     val state by viewModel.uiState.collectAsState()
+    val hasActiveSession by viewModel.container.hasActiveSession.collectAsState()
     val trashed by viewModel.container.vaultRepository.observeTrashedAssets().collectAsState(initial = emptyList())
     val colors = LocalHermitColors.current
     val context = LocalContext.current
@@ -264,7 +266,7 @@ fun SettingsServerBackupScreen(
 
     SettingsSubPageScaffold(title = "Server & Auto-Backup", onBackClick = onBackClick) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
@@ -272,17 +274,42 @@ fun SettingsServerBackupScreen(
                 .border(1.dp, colors.borderSubtle, RoundedCornerShape(12.dp))
                 .padding(16.dp)
         ) {
-            Text("Bound Carapace Endpoint", fontWeight = FontWeight.SemiBold, color = colors.textMain)
             Text(
-                text = viewModel.container.deviceVault.getServerUrl() ?: "Not connected",
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.primaryAccent
+                text = if (hasActiveSession) "Bound Carapace Endpoint" else "Local-Only Mode (No Server Connected)",
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textMain
             )
             Text(
-                text = "Auto-backed up items on this device: ${state.backedUpMediaCount}",
+                text = if (hasActiveSession) {
+                    "${viewModel.container.deviceVault.getServerUrl() ?: "Connected"} · @${viewModel.container.deviceVault.getUsername() ?: "owner"}"
+                } else {
+                    "Browse local device photos with zero account required. Connect a HermitCloud server anytime for zero-knowledge backup."
+                },
                 style = MaterialTheme.typography.bodySmall,
-                color = colors.textSecondary
+                color = if (hasActiveSession) colors.primaryAccent else colors.textSecondary
             )
+            if (hasActiveSession) {
+                Text(
+                    text = "Auto-backed up items on this device: ${state.backedUpMediaCount}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary
+                )
+                OutlinedButton(
+                    onClick = { viewModel.signOut {} },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Disconnect Server (Stay Local)", color = colors.danger)
+                }
+            } else {
+                Button(
+                    onClick = onConnectServer,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Connect HermitCloud Server")
+                }
+            }
             val activeWork = workInfos.firstOrNull()
             if (activeWork != null) {
                 val done = activeWork.progress.getInt(com.clawstack.hermitcloud.data.repository.AutoBackupWorker.KEY_DONE, 0)
@@ -315,10 +342,16 @@ fun SettingsServerBackupScreen(
 
         SwitchRowCard(
             title = "Opt-In Background Camera Auto-Backup",
-            subtitle = "Encrypt & upload Camera Roll photos & videos via WorkManager (HMAC deduplicated)",
+            subtitle = if (hasActiveSession) {
+                "Encrypt & upload Camera Roll photos & videos via WorkManager (HMAC deduplicated)"
+            } else {
+                "Connect a HermitCloud server above first to enable encrypted backup"
+            },
             checked = settings.autoBackupEnabled,
             onCheckedChange = { enable ->
-                if (enable) {
+                if (enable && !hasActiveSession) {
+                    viewModel.setStatusMessage("Connect a HermitCloud server above first to enable Auto-Backup.")
+                } else if (enable) {
                     val perms = when {
                         Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> arrayOf(
                             Manifest.permission.READ_MEDIA_IMAGES,

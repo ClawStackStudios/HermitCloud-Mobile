@@ -86,8 +86,12 @@ class DefaultAppContainer(context: Context) : AppContainer {
         if (panicWipe) {
             deviceVault.panicWipeAll()
             appContext.deleteDatabase(HermitCloudDatabase.DB_NAME)
+            vaultLockManager.markUnlocked()
         } else {
             deviceVault.clearSession()
+            if (!deviceVault.hasPinConfigured()) {
+                vaultLockManager.markUnlocked()
+            }
         }
         _hasActiveSession.value = false
     }

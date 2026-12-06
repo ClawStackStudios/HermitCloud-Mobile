@@ -104,9 +104,7 @@ class MainActivity : FragmentActivity() {
                     BottomNavTab(Screen.Settings.route, "Settings", Icons.Filled.Settings, Icons.Outlined.Settings)
                 )
 
-                val showBottomBar = hasActiveSession &&
-                    !isLocked &&
-                    tabs.any { it.route == currentRoute }
+                val showBottomBar = !isLocked && tabs.any { it.route == currentRoute }
 
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
@@ -158,29 +156,23 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                 ) { innerPadding ->
-                    val startDest = if (container.deviceVault.hasConfiguredSession()) {
-                        Screen.Timeline.route
-                    } else {
-                        Screen.Gateway.route
-                    }
-
                     Box(modifier = Modifier.fillMaxSize()) {
                         HermitCloudNavHost(
                             navController = navController,
                             container = container,
                             appSettings = appSettings,
-                            startDestination = startDest,
+                            startDestination = Screen.Timeline.route,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(innerPadding)
                         )
 
-                        if (isLocked && hasActiveSession) {
+                        if (isLocked) {
                             LockScreen(
                                 container = container,
                                 biometricsEnabled = appSettings.biometricsEnabled,
                                 onFallbackLogout = {
-                                    navController.navigate(Screen.Gateway.route) {
+                                    navController.navigate(Screen.Timeline.route) {
                                         popUpTo(0) { inclusive = true }
                                     }
                                 }

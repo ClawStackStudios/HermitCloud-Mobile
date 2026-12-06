@@ -196,10 +196,21 @@ class EncryptedDeviceVault(private val context: Context) {
     }
 
     fun resetFailedPinAttempts() {
-        prefs.edit().putInt(KEY_FAILED_PIN_ATTEMPTS, 0).apply()
+        prefs.edit()
+            .putInt(KEY_FAILED_PIN_ATTEMPTS, 0)
+            .putLong(KEY_PIN_COOLDOWN_UNTIL_MS, 0L)
+            .apply()
     }
 
     fun getFailedPinAttempts(): Int = prefs.getInt(KEY_FAILED_PIN_ATTEMPTS, 0)
+
+    fun getPinCooldownUntilMs(): Long = prefs.getLong(KEY_PIN_COOLDOWN_UNTIL_MS, 0L)
+
+    fun setPinCooldownUntilMs(untilMs: Long) {
+        prefs.edit().putLong(KEY_PIN_COOLDOWN_UNTIL_MS, untilMs).apply()
+    }
+
+    fun isLockArmed(): Boolean = hasConfiguredSession() || hasPinConfigured()
 
     companion object {
         private const val KEY_SESSION_TOKEN = "session_token"
@@ -213,5 +224,6 @@ class EncryptedDeviceVault(private val context: Context) {
         private const val KEY_PIN_SALT = "pin_salt"
         private const val KEY_PIN_HASH = "pin_hash"
         private const val KEY_FAILED_PIN_ATTEMPTS = "failed_pin_attempts"
+        private const val KEY_PIN_COOLDOWN_UNTIL_MS = "pin_cooldown_until_ms"
     }
 }
