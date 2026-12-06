@@ -7,6 +7,7 @@ import androidx.room.Query
 import com.clawstack.hermitcloud.data.local.entities.AlbumEntity
 import com.clawstack.hermitcloud.data.local.entities.AssetEntity
 import com.clawstack.hermitcloud.data.local.entities.BackedUpMediaEntity
+import com.clawstack.hermitcloud.data.local.entities.LocalMediaStateEntity
 import com.clawstack.hermitcloud.data.local.entities.UploadQueueEntity
 import kotlinx.coroutines.flow.Flow
 
