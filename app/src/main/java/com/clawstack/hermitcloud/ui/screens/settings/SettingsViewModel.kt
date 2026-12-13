@@ -8,10 +8,7 @@ import com.clawstack.hermitcloud.crypto.RetractTimeout
 import com.clawstack.hermitcloud.data.local.AppSettings
 import com.clawstack.hermitcloud.data.local.ThemeAccent
 import com.clawstack.hermitcloud.data.local.ThemeMode
-import com.clawstack.hermitcloud.data.remote.models.KeyPermissionsDto
-import com.clawstack.hermitcloud.data.remote.models.LobsterKeyDto
 import com.clawstack.hermitcloud.data.remote.models.MeResponseDto
-import com.clawstack.hermitcloud.data.remote.models.MintLobsterKeyRequestDto
 import com.clawstack.hermitcloud.data.repository.AutoBackupWorker
 import com.clawstack.hermitcloud.di.AppContainer
 import kotlinx.coroutines.flow.*
@@ -19,8 +16,6 @@ import kotlinx.coroutines.launch
 
 data class SettingsUiState(
     val me: MeResponseDto? = null,
-    val lobsterKeys: List<LobsterKeyDto> = emptyList(),
-    val newlyMintedKey: LobsterKeyDto? = null,
     val hasPinConfigured: Boolean = false,
     val backedUpMediaCount: Int = 0,
     val statusMessage: String? = null
@@ -46,10 +41,6 @@ class SettingsViewModel(
         viewModelScope.launch {
             runCatching { container.apiClient.getMe() }.onSuccess { me ->
                 _uiState.update { it.copy(me = me) }
-                container.settingsRepository.setTrashRetentionDays(me.trashRetentionDays)
-            }
-            runCatching { container.apiClient.listLobsterKeys() }.onSuccess { keys ->
-                _uiState.update { it.copy(lobsterKeys = keys) }
             }
             val owner = container.deviceVault.getOwnerUuid()
             if (owner != null) {
@@ -77,27 +68,6 @@ class SettingsViewModel(
                 }
             }.onFailure { e ->
                 _uiState.update { it.copy(statusMessage = e.message ?: "Profile update failed") }
-            }
-        }
-    }
-
-    fun setTrashRetentionDays(days: Int) {
-        val normalized = com.clawstack.hermitcloud.data.local.SettingsRepository.normalizeRetentionDays(days)
-        viewModelScope.launch {
-            container.settingsRepository.setTrashRetentionDays(normalized)
-            runCatching {
-                val updated = container.apiClient.updateProfile(trashRetentionDays = normalized)
-                container.settingsRepository.setTrashRetentionDays(updated.trashRetentionDays)
-                _uiState.update { prev ->
-                    prev.copy(
-                        me = prev.me?.copy(trashRetentionDays = updated.trashRetentionDays),
-                        statusMessage = "Trash Bin retention set to ${updated.trashRetentionDays} days (device photos are never deleted)"
-                    )
-                }
-            }.onFailure { e ->
-                _uiState.update {
-                    it.copy(statusMessage = "Saved locally; server sync failed: ${e.message ?: "offline"}")
-                }
             }
         }
     }
@@ -199,57 +169,6 @@ class SettingsViewModel(
         viewModelScope.launch {
             container.settingsRepository.setAutoBackupAllFolders(allFolders)
             AutoBackupWorker.cancelImmediate(context)
-        }
-    }
-
-    fun mintLobsterKey(
-        name: String,
-        canRead: Boolean,
-        canWrite: Boolean,
-        canEdit: Boolean,
-        canDelete: Boolean
-    ) {
-        if (name.isBlank()) return
-        viewModelScope.launch {
-            runCatching {
-                val created = container.apiClient.mintLobsterKey(
-                    MintLobsterKeyRequestDto(
-                        name = name.trim(),
-                        permissions = KeyPermissionsDto(
-                            canRead = canRead,
-                            canWrite = canWrite,
-                            canEdit = canEdit,
-                            canDelete = canDelete
-                        )
-                    )
-                )
-                val list = container.apiClient.listLobsterKeys()
-                _uiState.update { it.copy(newlyMintedKey = created, lobsterKeys = list) }
-            }.onFailure { e ->
-                _uiState.update { it.copy(statusMessage = e.message ?: "Failed to mint LobsterKey") }
-            }
-        }
-    }
-
-    fun dismissNewlyMintedKey() {
-        _uiState.update { it.copy(newlyMintedKey = null) }
-    }
-
-    fun revokeLobsterKey(id: String) {
-        viewModelScope.launch {
-            runCatching {
-                container.apiClient.revokeLobsterKey(id)
-                _uiState.update { it.copy(lobsterKeys = container.apiClient.listLobsterKeys()) }
-            }
-        }
-    }
-
-    fun deleteLobsterKey(id: String) {
-        viewModelScope.launch {
-            runCatching {
-                container.apiClient.deleteLobsterKey(id)
-                _uiState.update { it.copy(lobsterKeys = container.apiClient.listLobsterKeys()) }
-            }
         }
     }
 

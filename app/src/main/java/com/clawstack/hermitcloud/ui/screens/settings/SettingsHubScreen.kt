@@ -30,7 +30,6 @@ fun SettingsHubScreen(
     onNavigateAppearance: () -> Unit,
     onNavigateSecurity: () -> Unit,
     onNavigateServerBackup: () -> Unit,
-    onNavigateLobsterKeys: () -> Unit,
     onLoggedOut: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -111,17 +110,6 @@ fun SettingsHubScreen(
                     else -> "Connected · Manual Photo Picker only"
                 },
                 onClick = onNavigateServerBackup
-            )
-            SettingsNavRow(
-                icon = Icons.Default.Key,
-                tint = colors.agentAccent,
-                title = "LobsterKeys©™ (lb-)",
-                subtitle = if (hasActiveSession) {
-                    "${state.lobsterKeys.count { it.revokedAt == null }} active Layer-2 agent keys"
-                } else {
-                    "Connect a server in Server & Auto-Backup to manage keys"
-                },
-                onClick = onNavigateLobsterKeys
             )
 
             Spacer(modifier = Modifier.height(8.dp))

@@ -381,28 +381,4 @@ class HermitCloudApiClient(
         val res = clientFor().delete("api/shares/$shareId") { attachBearer() }
         unwrapEnvelope<Map<String, Boolean>>(res)
     }
-
-    suspend fun listLobsterKeys(): List<LobsterKeyDto> {
-        val res = clientFor().get("api/agent-keys") { attachBearer() }
-        return unwrapEnvelope(res)
-    }
-
-    suspend fun mintLobsterKey(payload: MintLobsterKeyRequestDto): LobsterKeyDto {
-        val res = clientFor().post("api/agent-keys") {
-            attachBearer()
-            contentType(ContentType.Application.Json)
-            setBody(payload)
-        }
-        return unwrapEnvelope(res)
-    }
-
-    suspend fun revokeLobsterKey(id: String) {
-        val res = clientFor().patch("api/agent-keys/$id/revoke") { attachBearer() }
-        unwrapEnvelope<Map<String, Boolean>>(res)
-    }
-
-    suspend fun deleteLobsterKey(id: String) {
-        val res = clientFor().delete("api/agent-keys/$id") { attachBearer() }
-        unwrapEnvelope<Map<String, Boolean>>(res)
-    }
 }
