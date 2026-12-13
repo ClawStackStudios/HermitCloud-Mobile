@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,6 +26,8 @@ import com.clawstack.hermitcloud.data.remote.models.FacetsResponseDto
 import com.clawstack.hermitcloud.di.AppContainer
 import com.clawstack.hermitcloud.ui.components.DecryptedThumbTile
 import com.clawstack.hermitcloud.ui.components.TrashBadgePill
+import com.clawstack.hermitcloud.ui.components.VaultTopBar
+import com.clawstack.hermitcloud.ui.components.computeProfileInitials
 import com.clawstack.hermitcloud.ui.components.computeRemainingTrashDays
 import com.clawstack.hermitcloud.ui.theme.LocalHermitColors
 import kotlinx.coroutines.launch
@@ -38,15 +41,19 @@ private enum class ExploreCategory(val label: String) {
     TRASH("Trash")
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExploreScreen(
     container: AppContainer,
     compactGrid: Boolean,
     showSearch: Boolean = false,
-    onOpenAsset: (String) -> Unit
+    onOpenAsset: (String) -> Unit,
+    onOpenProfile: () -> Unit = {},
+    onOpenNotifications: () -> Unit = {}
 ) {
     val colors = LocalHermitColors.current
     val scope = rememberCoroutineScope()
+    val hasActiveSession by container.hasActiveSession.collectAsState()
     val isLocked by container.vaultLockManager.isLocked.collectAsState()
     val shellKey = remember(isLocked) { container.deviceVault.getUnlockedShellKey() }
 
@@ -64,6 +71,7 @@ fun ExploreScreen(
     var selectedTag by remember { mutableStateOf<String?>(null) }
     var confirmEmptyTrash by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var isRefreshing by remember { mutableStateOf(false) }
 
     LaunchedEffect(showSearch) {
         if (!showSearch && searchQuery.isNotEmpty()) searchQuery = ""
@@ -107,28 +115,20 @@ fun ExploreScreen(
             .background(colors.bgBase)
             .statusBarsPadding()
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(colors.bgSurface)
-                .padding(horizontal = 16.dp, vertical = 14.dp)
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Explore Vault",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.textMain
-                )
-                Text(
-                    text = "Deterministic EXIF facets, #tags & quarantine — Zero ML",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.textSecondary
-                )
-            }
-        }
-        HorizontalDivider(thickness = 1.dp, color = colors.borderSubtle)
+        val initials = if (hasActiveSession) {
+            computeProfileInitials(
+                displayName = container.deviceVault.getDisplayName(),
+                username = container.deviceVault.getUsername()
+            )
+        } else null
+        VaultTopBar(
+            title = "Explore Vault",
+            subtitle = "Deterministic EXIF facets, #tags & quarantine — Zero ML",
+            initials = initials,
+            unreadCount = 0,
+            onBellClick = onOpenNotifications,
+            onProfileClick = onOpenProfile
+        )
 
         if (showSearch) {
             OutlinedTextField(
@@ -249,51 +249,70 @@ fun ExploreScreen(
             }
         }
 
-        if (displayedAssets.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = "No items in ${activeCategory.label}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textMuted
-                )
-            }
-        } else {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(if (compactGrid) 4 else 3),
-                contentPadding = PaddingValues(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 96.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                items(displayedAssets, key = { it.id }) { asset ->
-                    Box {
-                        DecryptedThumbTile(
-                            asset = asset,
-                            thumbnailCache = container.thumbnailCache,
-                            shellKey = shellKey,
-                            isSelected = false,
-                            selectionMode = false,
-                            onClick = {
-                                if (activeCategory == ExploreCategory.TRASH) {
-                                    scope.launch {
-                                        container.vaultRepository.batchAssets(listOf(asset.id), "restore")
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = {
+                scope.launch {
+                    isRefreshing = true
+                    container.localMediaRepository.notifyMediaChanged()
+                    if (hasActiveSession) {
+                        runCatching { container.vaultRepository.syncVault() }
+                        runCatching { facets = container.apiClient.getFacets() }
+                        runCatching { container.apiClient.getMe() }
+                    }
+                    isRefreshing = false
+                }
+            },
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            if (displayedAssets.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "No items in ${activeCategory.label}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textMuted
+                    )
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(if (compactGrid) 4 else 3),
+                    contentPadding = PaddingValues(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 96.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(displayedAssets, key = { it.id }) { asset ->
+                        Box {
+                            DecryptedThumbTile(
+                                asset = asset,
+                                thumbnailCache = container.thumbnailCache,
+                                shellKey = shellKey,
+                                isSelected = false,
+                                selectionMode = false,
+                                onClick = {
+                                    if (activeCategory == ExploreCategory.TRASH) {
+                                        scope.launch {
+                                            container.vaultRepository.batchAssets(listOf(asset.id), "restore")
+                                        }
+                                    } else if (activeCategory == ExploreCategory.ARCHIVE) {
+                                        scope.launch {
+                                            container.vaultRepository.batchAssets(listOf(asset.id), "unarchive")
+                                        }
+                                    } else {
+                                        onOpenAsset(asset.id)
                                     }
-                                } else if (activeCategory == ExploreCategory.ARCHIVE) {
-                                    scope.launch {
-                                        container.vaultRepository.batchAssets(listOf(asset.id), "unarchive")
-                                    }
-                                } else {
-                                    onOpenAsset(asset.id)
-                                }
-                            },
-                            onLongClick = {}
-                        )
-                        if (activeCategory == ExploreCategory.TRASH) {
-                            TrashBadgePill(
-                                isCloud = true,
-                                daysLeft = computeRemainingTrashDays(asset.trashedAt, LocalTrashHelper.CLOUD_TRASH_DAYS),
-                                modifier = Modifier.align(Alignment.BottomStart)
+                                },
+                                onLongClick = {}
                             )
+                            if (activeCategory == ExploreCategory.TRASH) {
+                                TrashBadgePill(
+                                    isCloud = true,
+                                    daysLeft = computeRemainingTrashDays(asset.trashedAt, LocalTrashHelper.CLOUD_TRASH_DAYS),
+                                    modifier = Modifier.align(Alignment.BottomStart)
+                                )
+                            }
                         }
                     }
                 }

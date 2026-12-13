@@ -74,9 +74,9 @@ fun HermitCloudNavHost(
                 onOpenAsset = { assetId ->
                     navController.navigate(Screen.Lightbox.createRoute(assetId))
                 },
-                onRetractClick = {
-                    container.vaultLockManager.lockVaultNow()
-                }
+                onOpenProfile = { navController.navigate(Screen.Settings.route) },
+                onOpenNotifications = {},
+                onConnectServer = { navController.navigate(Screen.Gateway.route) }
             )
         }
 
@@ -87,7 +87,9 @@ fun HermitCloudNavHost(
                 showSearch = searchVisible,
                 onOpenAsset = { assetId ->
                     navController.navigate(Screen.Lightbox.createRoute(assetId))
-                }
+                },
+                onOpenProfile = { navController.navigate(Screen.Settings.route) },
+                onOpenNotifications = {}
             )
         }
 
@@ -103,7 +105,9 @@ fun HermitCloudNavHost(
                 },
                 onOpenTrash = {
                     navController.navigate(Screen.TrashBin.route)
-                }
+                },
+                onOpenProfile = { navController.navigate(Screen.Settings.route) },
+                onOpenNotifications = {}
             )
         }
 

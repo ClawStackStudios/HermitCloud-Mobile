@@ -154,6 +154,7 @@ class TimelineViewModel(
                 val mem = container.apiClient.getMemories()
                 onThisDayCountFlow.value = mem.assets.size
             }
+            runCatching { container.apiClient.getMe() }
             isSyncingFlow.value = false
         }
     }
