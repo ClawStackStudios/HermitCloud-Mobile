@@ -163,7 +163,6 @@ fun HermitCloudNavHost(
                 onNavigateAppearance = { navController.navigate(Screen.SettingsAppearance.route) },
                 onNavigateSecurity = { navController.navigate(Screen.SettingsSecurity.route) },
                 onNavigateServerBackup = { navController.navigate(Screen.SettingsServerBackup.route) },
-                onNavigateLobsterKeys = { navController.navigate(Screen.SettingsLobsterKeys.route) },
                 onLoggedOut = {}
             )
         }
@@ -203,13 +202,6 @@ fun HermitCloudNavHost(
                 onOpenTrash = { navController.navigate(Screen.TrashBin.route) },
                 onConnectServer = { navController.navigate(Screen.Gateway.route) }
             )
-        }
-
-        composable(Screen.SettingsLobsterKeys.route) {
-            val vm: SettingsViewModel = viewModel(
-                factory = simpleFactory { SettingsViewModel(container) }
-            )
-            SettingsLobsterKeysScreen(viewModel = vm, onBackClick = { navController.popBackStack() })
         }
     }
 }

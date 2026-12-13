@@ -20,5 +20,4 @@ sealed class Screen(val route: String) {
     data object SettingsAppearance : Screen("settings/appearance")
     data object SettingsSecurity : Screen("settings/security")
     data object SettingsServerBackup : Screen("settings/server_backup")
-    data object SettingsLobsterKeys : Screen("settings/lobster_keys")
 }
