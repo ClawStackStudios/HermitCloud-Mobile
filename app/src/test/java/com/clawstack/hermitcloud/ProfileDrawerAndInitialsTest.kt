@@ -3,7 +3,6 @@ package com.clawstack.hermitcloud
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.clawstack.hermitcloud.crypto.EncryptedDeviceVault
-import com.clawstack.hermitcloud.crypto.ThumbnailCacheManager
 import com.clawstack.hermitcloud.crypto.VaultLockManager
 import com.clawstack.hermitcloud.ui.components.computeProfileInitials
 import org.junit.Assert.*
@@ -41,11 +40,10 @@ class ProfileDrawerAndInitialsTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val vault = EncryptedDeviceVault(context)
         vault.panicWipeAll()
-        val cache = ThumbnailCacheManager(context) { ByteArray(0) }
-        val lockManager = VaultLockManager(vault, cache)
+        val lockManager = VaultLockManager(vault)
 
         vault.savePinCredentials("salt", "hash")
-        lockManager.unlockWithPinOrBiometric()
+        lockManager.markUnlocked()
         assertFalse(lockManager.isLocked.value)
 
         lockManager.lockVaultNow()
