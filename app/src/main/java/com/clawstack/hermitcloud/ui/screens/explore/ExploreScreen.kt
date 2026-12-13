@@ -20,9 +20,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.clawstack.hermitcloud.data.media.LocalTrashHelper
 import com.clawstack.hermitcloud.data.remote.models.FacetsResponseDto
 import com.clawstack.hermitcloud.di.AppContainer
 import com.clawstack.hermitcloud.ui.components.DecryptedThumbTile
+import com.clawstack.hermitcloud.ui.components.TrashBadgePill
+import com.clawstack.hermitcloud.ui.components.computeRemainingTrashDays
 import com.clawstack.hermitcloud.ui.theme.LocalHermitColors
 import kotlinx.coroutines.launch
 
@@ -237,27 +240,36 @@ fun ExploreScreen(
                 modifier = Modifier.fillMaxSize()
             ) {
                 items(displayedAssets, key = { it.id }) { asset ->
-                    DecryptedThumbTile(
-                        asset = asset,
-                        thumbnailCache = container.thumbnailCache,
-                        shellKey = shellKey,
-                        isSelected = false,
-                        selectionMode = false,
-                        onClick = {
-                            if (activeCategory == ExploreCategory.TRASH) {
-                                scope.launch {
-                                    container.vaultRepository.batchAssets(listOf(asset.id), "restore")
+                    Box {
+                        DecryptedThumbTile(
+                            asset = asset,
+                            thumbnailCache = container.thumbnailCache,
+                            shellKey = shellKey,
+                            isSelected = false,
+                            selectionMode = false,
+                            onClick = {
+                                if (activeCategory == ExploreCategory.TRASH) {
+                                    scope.launch {
+                                        container.vaultRepository.batchAssets(listOf(asset.id), "restore")
+                                    }
+                                } else if (activeCategory == ExploreCategory.ARCHIVE) {
+                                    scope.launch {
+                                        container.vaultRepository.batchAssets(listOf(asset.id), "unarchive")
+                                    }
+                                } else {
+                                    onOpenAsset(asset.id)
                                 }
-                            } else if (activeCategory == ExploreCategory.ARCHIVE) {
-                                scope.launch {
-                                    container.vaultRepository.batchAssets(listOf(asset.id), "unarchive")
-                                }
-                            } else {
-                                onOpenAsset(asset.id)
-                            }
-                        },
-                        onLongClick = {}
-                    )
+                            },
+                            onLongClick = {}
+                        )
+                        if (activeCategory == ExploreCategory.TRASH) {
+                            TrashBadgePill(
+                                isCloud = true,
+                                daysLeft = computeRemainingTrashDays(asset.trashedAt, LocalTrashHelper.CLOUD_TRASH_DAYS),
+                                modifier = Modifier.align(Alignment.BottomStart)
+                            )
+                        }
+                    }
                 }
             }
         }
