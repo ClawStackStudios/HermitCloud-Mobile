@@ -70,6 +70,15 @@ class EncryptedDeviceVault(private val context: Context) {
     fun getUsername(): String? = prefs.getString(KEY_USERNAME, null)
     fun getHashedKey(): String? = prefs.getString(KEY_HASHED_KEY, null)
 
+    fun saveDisplayName(displayName: String?) {
+        val trimmed = displayName?.trim().orEmpty()
+        prefs.edit().apply {
+            if (trimmed.isEmpty()) remove(KEY_DISPLAY_NAME) else putString(KEY_DISPLAY_NAME, trimmed)
+        }.apply()
+    }
+
+    fun getDisplayName(): String? = prefs.getString(KEY_DISPLAY_NAME, null)
+
     fun hasConfiguredSession(): Boolean {
         return !getSessionToken().isNullOrBlank() &&
             !getServerUrl().isNullOrBlank() &&
@@ -158,6 +167,7 @@ class EncryptedDeviceVault(private val context: Context) {
             .remove(KEY_HASHED_KEY)
             .remove(KEY_OWNER_UUID)
             .remove(KEY_USERNAME)
+            .remove(KEY_DISPLAY_NAME)
             .apply()
     }
 
@@ -217,6 +227,7 @@ class EncryptedDeviceVault(private val context: Context) {
         private const val KEY_SERVER_URL = "server_url"
         private const val KEY_OWNER_UUID = "owner_uuid"
         private const val KEY_USERNAME = "username"
+        private const val KEY_DISPLAY_NAME = "display_name"
         private const val KEY_HASHED_KEY = "hashed_key"
         private const val KEY_SHELL_KEY = "shell_key"
         private const val KEY_DEDUP_KEY = "dedup_key"

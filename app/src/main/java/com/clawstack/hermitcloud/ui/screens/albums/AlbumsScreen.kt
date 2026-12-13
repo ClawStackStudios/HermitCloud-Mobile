@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,6 +30,8 @@ import com.clawstack.hermitcloud.data.media.LocalThumbnailLoader
 import com.clawstack.hermitcloud.data.remote.models.ShareRecordDto
 import com.clawstack.hermitcloud.data.repository.DeviceFolderSummary
 import com.clawstack.hermitcloud.di.AppContainer
+import com.clawstack.hermitcloud.ui.components.VaultTopBar
+import com.clawstack.hermitcloud.ui.components.computeProfileInitials
 import com.clawstack.hermitcloud.ui.theme.LocalHermitColors
 import kotlinx.coroutines.launch
 
@@ -38,13 +41,16 @@ private enum class AlbumsTab {
     SHARES
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AlbumsScreen(
     container: AppContainer,
     showSearch: Boolean = false,
     onOpenAlbum: (String) -> Unit,
     onOpenDeviceFolder: (String) -> Unit,
-    onOpenTrash: () -> Unit
+    onOpenTrash: () -> Unit,
+    onOpenProfile: () -> Unit = {},
+    onOpenNotifications: () -> Unit = {}
 ) {
     val colors = LocalHermitColors.current
     val scope = rememberCoroutineScope()
@@ -59,6 +65,7 @@ fun AlbumsScreen(
     var newTitle by remember { mutableStateOf("") }
     var newDescription by remember { mutableStateOf("") }
     var searchQuery by remember { mutableStateOf("") }
+    var isRefreshing by remember { mutableStateOf(false) }
 
     LaunchedEffect(showSearch) {
         if (!showSearch && searchQuery.isNotEmpty()) searchQuery = ""
@@ -90,37 +97,22 @@ fun AlbumsScreen(
                 .padding(innerPadding)
                 .statusBarsPadding()
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(colors.bgSurface)
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Library & Folders",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textMain
-                    )
-                    Text(
-                        text = "Device folders, virtual cloud albums, Trash Bin & #fragment shares",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.textSecondary
-                    )
-                }
-                if (hasActiveSession) {
-                    IconButton(onClick = { showCreateDialog = true }) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = "Create Virtual Album",
-                            tint = colors.primaryAccent
-                        )
-                    }
-                }
-            }
-            HorizontalDivider(thickness = 1.dp, color = colors.borderSubtle)
+            val initials = if (hasActiveSession) {
+                computeProfileInitials(
+                    displayName = container.deviceVault.getDisplayName(),
+                    username = container.deviceVault.getUsername()
+                )
+            } else null
+            VaultTopBar(
+                title = "Library & Folders",
+                subtitle = "Device folders, virtual cloud albums, Trash Bin & #fragment shares",
+                initials = initials,
+                unreadCount = 0,
+                onAddClick = if (hasActiveSession) ({ showCreateDialog = true }) else null,
+                addContentDescription = "Create Virtual Album",
+                onBellClick = onOpenNotifications,
+                onProfileClick = onOpenProfile
+            )
 
             if (showSearch) {
                 OutlinedTextField(
@@ -215,7 +207,25 @@ fun AlbumsScreen(
                 else shares.filter { it.id.lowercase().contains(q) }
             }
 
-            when (selectedTab) {
+            PullToRefreshBox(
+                isRefreshing = isRefreshing,
+                onRefresh = {
+                    scope.launch {
+                        isRefreshing = true
+                        container.localMediaRepository.notifyMediaChanged()
+                        if (hasActiveSession) {
+                            runCatching { container.vaultRepository.syncVault() }
+                            runCatching { container.apiClient.getMe() }
+                            if (selectedTab == AlbumsTab.SHARES) reloadShares()
+                        }
+                        isRefreshing = false
+                    }
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                when (selectedTab) {
                 AlbumsTab.FOLDERS -> {
                     if (filteredFolders.isEmpty()) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -360,6 +370,7 @@ fun AlbumsScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

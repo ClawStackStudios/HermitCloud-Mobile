@@ -153,7 +153,9 @@ class HermitCloudApiClient(
 
     suspend fun getMe(): MeResponseDto {
         val res = clientFor().get("api/auth/me") { attachBearer() }
-        return unwrapEnvelope(res)
+        val me: MeResponseDto = unwrapEnvelope(res)
+        deviceVault.saveDisplayName(me.displayName)
+        return me
     }
 
     suspend fun updateProfile(
@@ -172,7 +174,9 @@ class HermitCloudApiClient(
                 )
             )
         }
-        return unwrapEnvelope(res)
+        val updated: ProfileUpdateResponseDto = unwrapEnvelope(res)
+        deviceVault.saveDisplayName(updated.displayName)
+        return updated
     }
 
     suspend fun logout() {
