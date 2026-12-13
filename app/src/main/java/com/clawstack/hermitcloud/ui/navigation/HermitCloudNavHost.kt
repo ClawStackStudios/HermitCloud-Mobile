@@ -31,6 +31,7 @@ fun HermitCloudNavHost(
     startDestination: String,
     searchVisible: Boolean = false,
     onSelectionModeChange: (Boolean) -> Unit = {},
+    onOpenProfile: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     fun stayLocalAfterDisconnect() {
@@ -74,7 +75,7 @@ fun HermitCloudNavHost(
                 onOpenAsset = { assetId ->
                     navController.navigate(Screen.Lightbox.createRoute(assetId))
                 },
-                onOpenProfile = { navController.navigate(Screen.Settings.route) },
+                onOpenProfile = onOpenProfile,
                 onOpenNotifications = {},
                 onConnectServer = { navController.navigate(Screen.Gateway.route) }
             )
@@ -88,7 +89,7 @@ fun HermitCloudNavHost(
                 onOpenAsset = { assetId ->
                     navController.navigate(Screen.Lightbox.createRoute(assetId))
                 },
-                onOpenProfile = { navController.navigate(Screen.Settings.route) },
+                onOpenProfile = onOpenProfile,
                 onOpenNotifications = {}
             )
         }
@@ -106,7 +107,7 @@ fun HermitCloudNavHost(
                 onOpenTrash = {
                     navController.navigate(Screen.TrashBin.route)
                 },
-                onOpenProfile = { navController.navigate(Screen.Settings.route) },
+                onOpenProfile = onOpenProfile,
                 onOpenNotifications = {}
             )
         }
@@ -160,20 +161,6 @@ fun HermitCloudNavHost(
                 container = container,
                 assetId = assetId,
                 onBackClick = { navController.popBackStack() }
-            )
-        }
-
-        composable(Screen.Settings.route) {
-            val vm: SettingsViewModel = viewModel(
-                factory = simpleFactory { SettingsViewModel(container) }
-            )
-            SettingsHubScreen(
-                viewModel = vm,
-                onNavigateProfile = { navController.navigate(Screen.SettingsProfile.route) },
-                onNavigateAppearance = { navController.navigate(Screen.SettingsAppearance.route) },
-                onNavigateSecurity = { navController.navigate(Screen.SettingsSecurity.route) },
-                onNavigateServerBackup = { navController.navigate(Screen.SettingsServerBackup.route) },
-                onLoggedOut = {}
             )
         }
 
