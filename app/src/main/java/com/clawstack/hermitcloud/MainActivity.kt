@@ -26,6 +26,7 @@ import com.clawstack.hermitcloud.data.local.AppSettings
 import com.clawstack.hermitcloud.data.local.ThemeMode
 import com.clawstack.hermitcloud.ui.components.FloatingBottomNavRow
 import com.clawstack.hermitcloud.ui.components.FloatingNavTab
+import com.clawstack.hermitcloud.ui.components.ProfileSlideDrawer
 import com.clawstack.hermitcloud.ui.navigation.HermitCloudNavHost
 import com.clawstack.hermitcloud.ui.navigation.Screen
 import com.clawstack.hermitcloud.ui.screens.lock.LockScreen
@@ -88,10 +89,16 @@ class MainActivity : FragmentActivity() {
 
                 var isSelectionMode by remember { mutableStateOf(false) }
                 var searchVisible by remember { mutableStateOf(false) }
+                var showProfileDrawer by remember { mutableStateOf(false) }
 
                 LaunchedEffect(currentRoute) {
                     isSelectionMode = false
                     searchVisible = false
+                    showProfileDrawer = false
+                }
+
+                LaunchedEffect(isLocked) {
+                    if (isLocked) showProfileDrawer = false
                 }
 
                 val tabs = listOf(
@@ -115,6 +122,7 @@ class MainActivity : FragmentActivity() {
                             startDestination = Screen.Timeline.route,
                             searchVisible = searchVisible,
                             onSelectionModeChange = { isSelectionMode = it },
+                            onOpenProfile = { showProfileDrawer = true },
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(innerPadding)
@@ -136,6 +144,19 @@ class MainActivity : FragmentActivity() {
                             },
                             onToggleSearch = { searchVisible = !searchVisible },
                             modifier = Modifier.align(Alignment.BottomCenter)
+                        )
+
+                        ProfileSlideDrawer(
+                            visible = showProfileDrawer && !isLocked,
+                            container = container,
+                            appSettings = appSettings,
+                            onDismiss = { showProfileDrawer = false },
+                            onConnectServer = { navController.navigate(Screen.Gateway.route) },
+                            onNavigateProfile = { navController.navigate(Screen.SettingsProfile.route) },
+                            onNavigateAppearance = { navController.navigate(Screen.SettingsAppearance.route) },
+                            onNavigateSecurity = { navController.navigate(Screen.SettingsSecurity.route) },
+                            onNavigateServerBackup = { navController.navigate(Screen.SettingsServerBackup.route) },
+                            onNavigateTrash = { navController.navigate(Screen.TrashBin.route) }
                         )
 
                         if (isLocked) {

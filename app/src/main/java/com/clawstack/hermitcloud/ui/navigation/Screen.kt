@@ -15,7 +15,6 @@ sealed class Screen(val route: String) {
         fun createRoute(assetId: String): String = "lightbox/${android.net.Uri.encode(assetId)}"
     }
     data object TrashBin : Screen("trash_bin")
-    data object Settings : Screen("settings")
     data object SettingsProfile : Screen("settings/profile")
     data object SettingsAppearance : Screen("settings/appearance")
     data object SettingsSecurity : Screen("settings/security")
