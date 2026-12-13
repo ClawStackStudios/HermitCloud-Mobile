@@ -38,11 +38,10 @@ import com.clawstack.hermitcloud.data.media.LocalTrashHelper
 import com.clawstack.hermitcloud.data.repository.LocalMediaItem
 import com.clawstack.hermitcloud.di.AppContainer
 import com.clawstack.hermitcloud.ui.components.DecryptedThumbTile
+import com.clawstack.hermitcloud.ui.components.TrashBadgePill
+import com.clawstack.hermitcloud.ui.components.computeRemainingTrashDays
 import com.clawstack.hermitcloud.ui.theme.LocalHermitColors
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Locale
-import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
 @Composable
@@ -263,9 +262,11 @@ fun TrashBinScreen(
                                 },
                                 onLongClick = { selectedIds = selectedIds + asset.id }
                             )
-                            if (daysLeft != null) {
-                                TrashDaysBadge(daysLeft = daysLeft, modifier = Modifier.align(Alignment.BottomStart))
-                            }
+                            TrashBadgePill(
+                                isCloud = true,
+                                daysLeft = daysLeft,
+                                modifier = Modifier.align(Alignment.BottomStart)
+                            )
                         }
                     }
                 }
@@ -313,9 +314,11 @@ fun TrashBinScreen(
                                     modifier = Modifier.align(Alignment.Center).size(20.dp)
                                 )
                             }
-                            if (daysLeft != null) {
-                                TrashDaysBadge(daysLeft = daysLeft, modifier = Modifier.align(Alignment.BottomStart))
-                            }
+                            TrashBadgePill(
+                                isCloud = false,
+                                daysLeft = daysLeft,
+                                modifier = Modifier.align(Alignment.BottomStart)
+                            )
                         }
                     }
                 }
@@ -444,33 +447,6 @@ fun TrashBinScreen(
             }
         )
     }
-}
-
-@Composable
-private fun TrashDaysBadge(daysLeft: Int, modifier: Modifier = Modifier) {
-    Text(
-        text = "${daysLeft}d left",
-        style = MaterialTheme.typography.labelSmall,
-        color = Color.White,
-        modifier = modifier
-            .padding(4.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(Color.Black.copy(alpha = 0.65f))
-            .padding(horizontal = 5.dp, vertical = 2.dp)
-    )
-}
-
-private fun computeRemainingTrashDays(trashedAtIso: String?, retentionDays: Int): Int? {
-    if (trashedAtIso.isNullOrBlank()) return null
-    return runCatching {
-        val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("UTC")
-        }
-        val clean = trashedAtIso.substringBefore(".").removeSuffix("Z")
-        val trashedMs = fmt.parse(clean)?.time ?: return null
-        val elapsedDays = TimeUnit.MILLISECONDS.toDays((System.currentTimeMillis() - trashedMs).coerceAtLeast(0L)).toInt()
-        (retentionDays - elapsedDays).coerceAtLeast(0)
-    }.getOrNull()
 }
 
 private fun computeLocalRemainingDays(dateExpiresSec: Long?): Int? {
