@@ -43,6 +43,8 @@ import kotlinx.coroutines.launch
 fun PhotosTimelineScreen(
     viewModel: TimelineViewModel,
     compactGrid: Boolean,
+    showSearch: Boolean = false,
+    onSelectionModeChange: (Boolean) -> Unit = {},
     onOpenAsset: (String) -> Unit,
     onRetractClick: () -> Unit
 ) {
@@ -57,9 +59,14 @@ fun PhotosTimelineScreen(
         viewModel.container.deviceVault.getUnlockedShellKey()
     }
 
-    var showSearch by remember { mutableStateOf(false) }
     var showAlbumPicker by remember { mutableStateOf(false) }
     var showTrashConfirm by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showSearch) {
+        if (!showSearch && state.searchQuery.isNotEmpty()) {
+            viewModel.updateSearchQuery("")
+        }
+    }
 
     val safePickerLimit = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -127,26 +134,13 @@ fun PhotosTimelineScreen(
     val selectionMode = state.selectedIds.isNotEmpty()
     val columns = if (compactGrid) 4 else 3
 
+    LaunchedEffect(selectionMode) {
+        onSelectionModeChange(selectionMode)
+    }
+
     Scaffold(
         containerColor = colors.bgBase,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        floatingActionButton = {
-            if (state.hasActiveSession) {
-                FloatingActionButton(
-                    onClick = {
-                        viewModel.container.vaultLockManager.suppressNextBackgroundLockOnce()
-                        photoPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
-                        )
-                    },
-                    containerColor = colors.primaryAccent,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = "Encrypt & Upload Media")
-                }
-            }
-        }
+        contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -234,8 +228,17 @@ fun PhotosTimelineScreen(
                             color = colors.textSecondary
                         )
                     }
-                    IconButton(onClick = { showSearch = !showSearch }) {
-                        Icon(Icons.Default.Search, contentDescription = "Search metadata", tint = colors.textSecondary)
+                    if (state.hasActiveSession) {
+                        IconButton(
+                            onClick = {
+                                viewModel.container.vaultLockManager.suppressNextBackgroundLockOnce()
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                                )
+                            }
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = "Encrypt & Upload Media", tint = colors.primaryAccent)
+                        }
                     }
                     IconButton(onClick = viewModel::refreshVault) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh gallery", tint = colors.textSecondary)
@@ -383,7 +386,7 @@ fun PhotosTimelineScreen(
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(columns),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                    contentPadding = PaddingValues(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 96.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.fillMaxSize()
