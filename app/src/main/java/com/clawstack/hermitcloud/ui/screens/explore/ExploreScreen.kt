@@ -42,6 +42,7 @@ private enum class ExploreCategory(val label: String) {
 fun ExploreScreen(
     container: AppContainer,
     compactGrid: Boolean,
+    showSearch: Boolean = false,
     onOpenAsset: (String) -> Unit
 ) {
     val colors = LocalHermitColors.current
@@ -62,6 +63,11 @@ fun ExploreScreen(
     var selectedCamera by remember { mutableStateOf<String?>(null) }
     var selectedTag by remember { mutableStateOf<String?>(null) }
     var confirmEmptyTrash by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+
+    LaunchedEffect(showSearch) {
+        if (!showSearch && searchQuery.isNotEmpty()) searchQuery = ""
+    }
 
     LaunchedEffect(Unit) {
         runCatching {
@@ -69,8 +75,8 @@ fun ExploreScreen(
         }
     }
 
-    val displayedAssets = remember(activeCategory, favorites, library, archived, trashed, selectedCamera, selectedTag) {
-        when (activeCategory) {
+    val displayedAssets = remember(activeCategory, favorites, library, archived, trashed, selectedCamera, selectedTag, searchQuery) {
+        val base = when (activeCategory) {
             ExploreCategory.FAVORITES -> favorites
             ExploreCategory.VIDEOS -> library.filter { it.mediaKind == "video" }
             ExploreCategory.CAMERAS -> {
@@ -85,6 +91,13 @@ fun ExploreScreen(
             }
             ExploreCategory.ARCHIVE -> archived
             ExploreCategory.TRASH -> trashed
+        }
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) base
+        else base.filter {
+            it.fileName.lowercase().contains(q) ||
+                it.cameraLabel.lowercase().contains(q) ||
+                it.tagsJson.lowercase().contains(q)
         }
     }
 
@@ -116,6 +129,19 @@ fun ExploreScreen(
             }
         }
         HorizontalDivider(thickness = 1.dp, color = colors.borderSubtle)
+
+        if (showSearch) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Filter by filename, camera, or #tags…") },
+                singleLine = true,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+        }
 
         // Category pills
         Row(
@@ -234,7 +260,7 @@ fun ExploreScreen(
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(if (compactGrid) 4 else 3),
-                contentPadding = PaddingValues(12.dp),
+                contentPadding = PaddingValues(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 96.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.fillMaxSize()

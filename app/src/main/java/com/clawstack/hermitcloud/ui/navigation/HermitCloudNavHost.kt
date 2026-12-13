@@ -29,6 +29,8 @@ fun HermitCloudNavHost(
     container: AppContainer,
     appSettings: AppSettings,
     startDestination: String,
+    searchVisible: Boolean = false,
+    onSelectionModeChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     fun stayLocalAfterDisconnect() {
@@ -67,6 +69,8 @@ fun HermitCloudNavHost(
             PhotosTimelineScreen(
                 viewModel = vm,
                 compactGrid = appSettings.compactGrid,
+                showSearch = searchVisible,
+                onSelectionModeChange = onSelectionModeChange,
                 onOpenAsset = { assetId ->
                     navController.navigate(Screen.Lightbox.createRoute(assetId))
                 },
@@ -80,6 +84,7 @@ fun HermitCloudNavHost(
             ExploreScreen(
                 container = container,
                 compactGrid = appSettings.compactGrid,
+                showSearch = searchVisible,
                 onOpenAsset = { assetId ->
                     navController.navigate(Screen.Lightbox.createRoute(assetId))
                 }
@@ -89,6 +94,7 @@ fun HermitCloudNavHost(
         composable(Screen.Albums.route) {
             AlbumsScreen(
                 container = container,
+                showSearch = searchVisible,
                 onOpenAlbum = { albumId ->
                     navController.navigate(Screen.AlbumDetail.createRoute(albumId))
                 },
