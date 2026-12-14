@@ -1,7 +1,6 @@
 package com.clawstack.hermitcloud
 
 import android.content.Context
-import androidx.room.Room
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
@@ -12,36 +11,36 @@ import com.clawstack.hermitcloud.data.local.HermitCloudDatabase
 import com.clawstack.hermitcloud.data.local.entities.NotificationEntity
 import com.clawstack.hermitcloud.data.remote.HermitCloudApiClient
 import com.clawstack.hermitcloud.data.repository.NotificationRepository
+import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.net.InetSocketAddress
 
 @RunWith(RobolectricTestRunner::class)
 class NotificationsTest {
 
     private lateinit var context: Context
     private lateinit var db: HermitCloudDatabase
-    private lateinit var server: MockWebServer
+    private lateinit var server: HttpServer
 
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         db = HermitCloudDatabase.getInMemoryDatabase(context)
-        server = MockWebServer()
+        server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.start()
     }
 
     @After
     fun tearDown() {
         db.close()
-        server.shutdown()
+        server.stop(0)
     }
 
     @Test
@@ -82,19 +81,26 @@ class NotificationsTest {
         assertEquals(listOf("n-b1"), bItems.map { it.id })
         assertEquals(1, db.notificationDao().observeUnreadCount(ownerA).first())
 
-        // Cross-tenant markRead/delete does not touch ownerB
+        // Cross-tenant markRead does not touch ownerB
         db.notificationDao().markRead(ownerA, "n-b1", "2026-12-13T12:00:00Z")
         assertEquals(1, db.notificationDao().observeUnreadCount(ownerB).first())
     }
 
     @Test
     fun notificationRepositoryGracefullyHandles404FromLegacyServer() = runTest {
+        server.createContext("/api/notifications") { exchange ->
+            val body = """{"success":false,"error":{"code":"ENDPOINT_NOT_FOUND","message":"Not found"}}""".toByteArray()
+            exchange.responseHeaders.add("Content-Type", "application/json")
+            exchange.sendResponseHeaders(404, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+
         val vault = EncryptedDeviceVault(context)
         vault.panicWipeAll()
         val owner = ClawCrypto.generateUuid()
         vault.saveSession(
             token = "api-test-token",
-            serverUrl = server.url("/").toString().trimEnd('/'),
+            serverUrl = "http://127.0.0.1:${server.address.port}",
             ownerUuid = owner,
             username = "lucas",
             hashedKey = "hash",
@@ -107,12 +113,6 @@ class NotificationsTest {
             onUnauthorized = {}
         )
         val repo = NotificationRepository(vault, db, apiClient)
-
-        server.enqueue(
-            MockResponse()
-                .setResponseCode(404)
-                .setBody("""{"success":false,"error":{"code":"ENDPOINT_NOT_FOUND","message":"Not found"}}""")
-        )
 
         val result = repo.syncNotifications()
         assertTrue(result.isSuccess)
