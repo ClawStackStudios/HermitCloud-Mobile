@@ -55,8 +55,9 @@ fun NotificationsModal(
     val colors = LocalHermitColors.current
     val scope = rememberCoroutineScope()
     val hasActiveSession by container.hasActiveSession.collectAsState()
-    val items by container.notificationRepository.observeNotifications()
-        .collectAsState(initial = emptyList())
+    val items by remember(hasActiveSession) {
+        container.notificationRepository.observeNotifications()
+    }.collectAsState(initial = emptyList())
     var activeFilter by remember { mutableStateOf(NotificationFilter.ALL) }
 
     LaunchedEffect(visible, hasActiveSession) {

@@ -2,6 +2,7 @@ package com.clawstack.hermitcloud
 
 import android.os.Bundle
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -56,8 +57,9 @@ class MainActivity : FragmentActivity() {
             )
             val hasActiveSession by container.hasActiveSession.collectAsState()
             val isLocked by container.vaultLockManager.isLocked.collectAsState()
-            val unreadCount by container.notificationRepository.observeUnreadCount()
-                .collectAsState(initial = 0)
+            val unreadCount by remember(hasActiveSession) {
+                container.notificationRepository.observeUnreadCount()
+            }.collectAsState(initial = 0)
 
             val darkTheme = when (appSettings.themeMode) {
                 ThemeMode.DARK -> true
@@ -114,6 +116,14 @@ class MainActivity : FragmentActivity() {
                         showProfileDrawer = false
                         showNotificationsModal = false
                     }
+                }
+
+                BackHandler(enabled = showProfileDrawer && !isLocked) {
+                    showProfileDrawer = false
+                }
+
+                BackHandler(enabled = showNotificationsModal && !isLocked) {
+                    showNotificationsModal = false
                 }
 
                 val tabs = listOf(
