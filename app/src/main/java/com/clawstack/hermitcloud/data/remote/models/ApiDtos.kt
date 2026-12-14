@@ -65,7 +65,6 @@ data class SessionUserDto(
 data class TokenExchangeResponseDto(
     val token: String,
     val expiresAt: String = "",
-    val actorType: String = "human",
     val user: SessionUserDto
 )
 
@@ -76,7 +75,6 @@ data class MeResponseDto(
     val displayName: String = "",
     val avatarData: String = "",
     val trashRetentionDays: Int = 30,
-    val actorType: String = "human",
     val usedBytes: Long = 0L,
     val quotaBytes: Long = 0L,
     val createdAt: String? = null

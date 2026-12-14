@@ -1,7 +1,10 @@
 package com.clawstack.hermitcloud
 
 import com.clawstack.hermitcloud.crypto.*
+import com.clawstack.hermitcloud.data.remote.models.MeResponseDto
+import com.clawstack.hermitcloud.data.remote.models.TokenExchangeResponseDto
 import com.clawstack.hermitcloud.ui.components.SegmentedEndpointState
+import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
 import java.nio.charset.StandardCharsets
@@ -150,5 +153,24 @@ class CryptoAndStreamTest {
         assertEquals("192.168.1.44", split.host)
         assertEquals("6767", split.port)
         assertEquals("http://192.168.1.44:6767", split.buildBaseUrl())
+    }
+
+    @Test
+    fun humanOnlyAuthDtosAndNonHuKeyRejectionHold() {
+        assertFalse(ClawCrypto.isValidClawKey("lb-${"A".repeat(64)}"))
+        assertFalse(ClawCrypto.isValidClawKey("api-${"A".repeat(64)}"))
+
+        val json = Json { ignoreUnknownKeys = true }
+        val tokenDto = json.decodeFromString<TokenExchangeResponseDto>(
+            """{"token":"tok_123","expiresAt":"2026-12-14T00:00:00Z","user":{"uuid":"u-1","username":"reef","quotaBytes":1024}}"""
+        )
+        assertEquals("tok_123", tokenDto.token)
+        assertEquals("u-1", tokenDto.user.uuid)
+
+        val meDto = json.decodeFromString<MeResponseDto>(
+            """{"uuid":"u-1","username":"reef","displayName":"Reef","trashRetentionDays":60,"usedBytes":512,"quotaBytes":1024}"""
+        )
+        assertEquals("reef", meDto.username)
+        assertEquals(60, meDto.trashRetentionDays)
     }
 }
