@@ -2,6 +2,7 @@ package com.clawstack.hermitcloud
 
 import android.os.Bundle
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -10,18 +11,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -29,18 +25,15 @@ import androidx.navigation.compose.rememberNavController
 import com.clawstack.hermitcloud.crypto.RetractTimeout
 import com.clawstack.hermitcloud.data.local.AppSettings
 import com.clawstack.hermitcloud.data.local.ThemeMode
+import com.clawstack.hermitcloud.ui.components.FloatingBottomNavRow
+import com.clawstack.hermitcloud.ui.components.FloatingNavTab
+import com.clawstack.hermitcloud.ui.components.NotificationsModal
+import com.clawstack.hermitcloud.ui.components.ProfileSlideDrawer
 import com.clawstack.hermitcloud.ui.navigation.HermitCloudNavHost
 import com.clawstack.hermitcloud.ui.navigation.Screen
 import com.clawstack.hermitcloud.ui.screens.lock.LockScreen
 import com.clawstack.hermitcloud.ui.theme.HermitCloudTheme
 import com.clawstack.hermitcloud.ui.theme.LocalHermitColors
-
-private data class BottomNavTab(
-    val route: String,
-    val label: String,
-    val selectedIcon: ImageVector,
-    val unselectedIcon: ImageVector
-)
 
 class MainActivity : FragmentActivity() {
 
@@ -64,11 +57,20 @@ class MainActivity : FragmentActivity() {
             )
             val hasActiveSession by container.hasActiveSession.collectAsState()
             val isLocked by container.vaultLockManager.isLocked.collectAsState()
+            val unreadCount by remember(hasActiveSession) {
+                container.notificationRepository.observeUnreadCount()
+            }.collectAsState(initial = 0)
 
             val darkTheme = when (appSettings.themeMode) {
                 ThemeMode.DARK -> true
                 ThemeMode.LIGHT -> false
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
+            }
+
+            LaunchedEffect(hasActiveSession, isLocked) {
+                if (hasActiveSession && !isLocked) {
+                    container.notificationRepository.syncNotifications()
+                }
             }
 
             LaunchedEffect(appSettings.retractTimeoutMs) {
@@ -97,64 +99,45 @@ class MainActivity : FragmentActivity() {
                 val navBackStackEntry by navController.currentBackStackEntryAsState()
                 val currentRoute = navBackStackEntry?.destination?.route
 
+                var isSelectionMode by remember { mutableStateOf(false) }
+                var searchVisible by remember { mutableStateOf(false) }
+                var showProfileDrawer by remember { mutableStateOf(false) }
+                var showNotificationsModal by remember { mutableStateOf(false) }
+
+                LaunchedEffect(currentRoute) {
+                    isSelectionMode = false
+                    searchVisible = false
+                    showProfileDrawer = false
+                    showNotificationsModal = false
+                }
+
+                LaunchedEffect(isLocked) {
+                    if (isLocked) {
+                        showProfileDrawer = false
+                        showNotificationsModal = false
+                    }
+                }
+
+                BackHandler(enabled = showProfileDrawer && !isLocked) {
+                    showProfileDrawer = false
+                }
+
+                BackHandler(enabled = showNotificationsModal && !isLocked) {
+                    showNotificationsModal = false
+                }
+
                 val tabs = listOf(
-                    BottomNavTab(Screen.Timeline.route, "Photos", Icons.Filled.PhotoLibrary, Icons.Outlined.PhotoLibrary),
-                    BottomNavTab(Screen.Explore.route, "Explore", Icons.Filled.Explore, Icons.Outlined.Explore),
-                    BottomNavTab(Screen.Albums.route, "Albums", Icons.Filled.Collections, Icons.Outlined.Collections),
-                    BottomNavTab(Screen.Settings.route, "Settings", Icons.Filled.Settings, Icons.Outlined.Settings)
+                    FloatingNavTab(Screen.Timeline.route, "Photos", Icons.Filled.PhotoLibrary, Icons.Outlined.PhotoLibrary),
+                    FloatingNavTab(Screen.Explore.route, "Explore", Icons.Filled.Explore, Icons.Outlined.Explore),
+                    FloatingNavTab(Screen.Albums.route, "Albums", Icons.Filled.Collections, Icons.Outlined.Collections)
                 )
 
-                val showBottomBar = !isLocked && tabs.any { it.route == currentRoute }
+                val showBottomBar = !isLocked && !isSelectionMode && tabs.any { it.route == currentRoute }
 
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
                     containerColor = colors.bgBase,
-                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                    bottomBar = {
-                        if (showBottomBar) {
-                            Surface(color = colors.bgSurface) {
-                                Column(modifier = Modifier.navigationBarsPadding()) {
-                                    HorizontalDivider(thickness = 1.dp, color = colors.borderSubtle)
-                                    NavigationBar(
-                                        containerColor = colors.bgSurface,
-                                        tonalElevation = 0.dp,
-                                        windowInsets = WindowInsets(0, 0, 0, 0),
-                                        modifier = Modifier.height(72.dp)
-                                    ) {
-                                        for (tab in tabs) {
-                                            val selected = currentRoute == tab.route
-                                            NavigationBarItem(
-                                                selected = selected,
-                                                onClick = {
-                                                    navController.navigate(tab.route) {
-                                                        popUpTo(Screen.Timeline.route) {
-                                                            saveState = true
-                                                        }
-                                                        launchSingleTop = true
-                                                        restoreState = true
-                                                    }
-                                                },
-                                                icon = {
-                                                    Icon(
-                                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                                        contentDescription = tab.label
-                                                    )
-                                                },
-                                                label = { Text(tab.label) },
-                                                colors = NavigationBarItemDefaults.colors(
-                                                    selectedIconColor = colors.primaryAccent,
-                                                    selectedTextColor = colors.textMain,
-                                                    indicatorColor = colors.primaryAccent.copy(alpha = 0.16f),
-                                                    unselectedIconColor = colors.textMuted,
-                                                    unselectedTextColor = colors.textMuted
-                                                )
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0)
                 ) { innerPadding ->
                     Box(modifier = Modifier.fillMaxSize()) {
                         HermitCloudNavHost(
@@ -162,9 +145,59 @@ class MainActivity : FragmentActivity() {
                             container = container,
                             appSettings = appSettings,
                             startDestination = Screen.Timeline.route,
+                            searchVisible = searchVisible,
+                            unreadCount = unreadCount,
+                            onSelectionModeChange = { isSelectionMode = it },
+                            onOpenProfile = { showProfileDrawer = true },
+                            onOpenNotifications = { showNotificationsModal = true },
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(innerPadding)
+                        )
+
+                        FloatingBottomNavRow(
+                            tabs = tabs,
+                            currentRoute = currentRoute,
+                            visible = showBottomBar,
+                            searchActive = searchVisible,
+                            onSelectTab = { route ->
+                                navController.navigate(route) {
+                                    popUpTo(Screen.Timeline.route) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            onToggleSearch = { searchVisible = !searchVisible },
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        )
+
+                        ProfileSlideDrawer(
+                            visible = showProfileDrawer && !isLocked,
+                            container = container,
+                            appSettings = appSettings,
+                            onDismiss = { showProfileDrawer = false },
+                            onConnectServer = { navController.navigate(Screen.Gateway.route) },
+                            onNavigateProfile = { navController.navigate(Screen.SettingsProfile.route) },
+                            onNavigateAppearance = { navController.navigate(Screen.SettingsAppearance.route) },
+                            onNavigateSecurity = { navController.navigate(Screen.SettingsSecurity.route) },
+                            onNavigateServerBackup = { navController.navigate(Screen.SettingsServerBackup.route) },
+                            onNavigateTrash = { navController.navigate(Screen.TrashBin.route) }
+                        )
+
+                        NotificationsModal(
+                            visible = showNotificationsModal && !isLocked,
+                            container = container,
+                            onDismiss = { showNotificationsModal = false },
+                            onNavigateTarget = { targetType ->
+                                when (targetType) {
+                                    "share" -> navController.navigate(Screen.Albums.route)
+                                    "trash" -> navController.navigate(Screen.TrashBin.route)
+                                    "settings_profile" -> navController.navigate(Screen.SettingsProfile.route)
+                                    "settings_security" -> navController.navigate(Screen.SettingsSecurity.route)
+                                }
+                            }
                         )
 
                         if (isLocked) {

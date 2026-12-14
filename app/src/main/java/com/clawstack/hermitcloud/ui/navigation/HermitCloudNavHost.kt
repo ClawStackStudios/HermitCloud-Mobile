@@ -29,6 +29,11 @@ fun HermitCloudNavHost(
     container: AppContainer,
     appSettings: AppSettings,
     startDestination: String,
+    searchVisible: Boolean = false,
+    unreadCount: Int = 0,
+    onSelectionModeChange: (Boolean) -> Unit = {},
+    onOpenProfile: () -> Unit = {},
+    onOpenNotifications: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     fun stayLocalAfterDisconnect() {
@@ -67,12 +72,15 @@ fun HermitCloudNavHost(
             PhotosTimelineScreen(
                 viewModel = vm,
                 compactGrid = appSettings.compactGrid,
+                showSearch = searchVisible,
+                unreadCount = unreadCount,
+                onSelectionModeChange = onSelectionModeChange,
                 onOpenAsset = { assetId ->
                     navController.navigate(Screen.Lightbox.createRoute(assetId))
                 },
-                onRetractClick = {
-                    container.vaultLockManager.lockVaultNow()
-                }
+                onOpenProfile = onOpenProfile,
+                onOpenNotifications = onOpenNotifications,
+                onConnectServer = { navController.navigate(Screen.Gateway.route) }
             )
         }
 
@@ -80,15 +88,21 @@ fun HermitCloudNavHost(
             ExploreScreen(
                 container = container,
                 compactGrid = appSettings.compactGrid,
+                showSearch = searchVisible,
+                unreadCount = unreadCount,
                 onOpenAsset = { assetId ->
                     navController.navigate(Screen.Lightbox.createRoute(assetId))
-                }
+                },
+                onOpenProfile = onOpenProfile,
+                onOpenNotifications = onOpenNotifications
             )
         }
 
         composable(Screen.Albums.route) {
             AlbumsScreen(
                 container = container,
+                showSearch = searchVisible,
+                unreadCount = unreadCount,
                 onOpenAlbum = { albumId ->
                     navController.navigate(Screen.AlbumDetail.createRoute(albumId))
                 },
@@ -97,7 +111,9 @@ fun HermitCloudNavHost(
                 },
                 onOpenTrash = {
                     navController.navigate(Screen.TrashBin.route)
-                }
+                },
+                onOpenProfile = onOpenProfile,
+                onOpenNotifications = onOpenNotifications
             )
         }
 
@@ -153,21 +169,6 @@ fun HermitCloudNavHost(
             )
         }
 
-        composable(Screen.Settings.route) {
-            val vm: SettingsViewModel = viewModel(
-                factory = simpleFactory { SettingsViewModel(container) }
-            )
-            SettingsHubScreen(
-                viewModel = vm,
-                onNavigateProfile = { navController.navigate(Screen.SettingsProfile.route) },
-                onNavigateAppearance = { navController.navigate(Screen.SettingsAppearance.route) },
-                onNavigateSecurity = { navController.navigate(Screen.SettingsSecurity.route) },
-                onNavigateServerBackup = { navController.navigate(Screen.SettingsServerBackup.route) },
-                onNavigateLobsterKeys = { navController.navigate(Screen.SettingsLobsterKeys.route) },
-                onLoggedOut = {}
-            )
-        }
-
         composable(Screen.SettingsProfile.route) {
             val vm: SettingsViewModel = viewModel(
                 factory = simpleFactory { SettingsViewModel(container) }
@@ -203,13 +204,6 @@ fun HermitCloudNavHost(
                 onOpenTrash = { navController.navigate(Screen.TrashBin.route) },
                 onConnectServer = { navController.navigate(Screen.Gateway.route) }
             )
-        }
-
-        composable(Screen.SettingsLobsterKeys.route) {
-            val vm: SettingsViewModel = viewModel(
-                factory = simpleFactory { SettingsViewModel(container) }
-            )
-            SettingsLobsterKeysScreen(viewModel = vm, onBackClick = { navController.popBackStack() })
         }
     }
 }

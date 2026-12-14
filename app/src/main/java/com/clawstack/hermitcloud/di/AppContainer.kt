@@ -11,10 +11,14 @@ import com.clawstack.hermitcloud.data.remote.HermitCloudApiClient
 import com.clawstack.hermitcloud.data.repository.AutoBackupWorker
 import com.clawstack.hermitcloud.data.repository.LocalMediaRepository
 import com.clawstack.hermitcloud.data.repository.MediaUploadManager
+import com.clawstack.hermitcloud.data.repository.NotificationRepository
 import com.clawstack.hermitcloud.data.repository.VaultRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 interface AppContainer {
     val deviceVault: EncryptedDeviceVault
@@ -27,6 +31,7 @@ interface AppContainer {
     val localMediaRepository: LocalMediaRepository
     val vaultRepository: VaultRepository
     val mediaUploadManager: MediaUploadManager
+    val notificationRepository: NotificationRepository
     val hasActiveSession: StateFlow<Boolean>
     fun notifySessionChanged()
     fun performLogoutOrWipe(panicWipe: Boolean = false)
@@ -88,11 +93,16 @@ class DefaultAppContainer(context: Context) : AppContainer {
         MediaUploadManager(appContext, deviceVault, apiClient, vaultRepository)
     }
 
+    override val notificationRepository: NotificationRepository by lazy {
+        NotificationRepository(deviceVault, database, apiClient)
+    }
+
     override fun notifySessionChanged() {
         _hasActiveSession.value = deviceVault.hasConfiguredSession()
     }
 
     override fun performLogoutOrWipe(panicWipe: Boolean) {
+        val ownerUuid = deviceVault.getOwnerUuid()
         AutoBackupWorker.cancelAll(appContext)
         thumbnailCache.wipeDiskAndMemory()
         if (panicWipe) {
@@ -100,6 +110,9 @@ class DefaultAppContainer(context: Context) : AppContainer {
             appContext.deleteDatabase(HermitCloudDatabase.DB_NAME)
             vaultLockManager.markUnlocked()
         } else {
+            CoroutineScope(Dispatchers.IO).launch {
+                runCatching { notificationRepository.clearLocalCacheForOwner(ownerUuid) }
+            }
             deviceVault.clearSession()
             if (!deviceVault.hasPinConfigured()) {
                 vaultLockManager.markUnlocked()

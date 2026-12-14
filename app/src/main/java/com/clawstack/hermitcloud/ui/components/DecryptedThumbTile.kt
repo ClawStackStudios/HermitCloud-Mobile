@@ -135,17 +135,24 @@ fun DecryptedThumbTile(
             }
         }
 
-        // Favorite heart indicator
+        // Favorite heart indicator (TopStart to leave BottomStart clear for sync/trash badges)
         if (asset.isFavorite) {
-            Icon(
-                imageVector = Icons.Default.Favorite,
-                contentDescription = "Favorite",
-                tint = Color(0xFFF43F5E),
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(6.dp)
-                    .size(16.dp)
-            )
+                    .align(Alignment.TopStart)
+                    .padding(5.dp)
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.52f))
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Favorite,
+                    contentDescription = "Favorite",
+                    tint = Color(0xFFF43F5E),
+                    modifier = Modifier.size(13.dp)
+                )
+            }
         }
 
         // Multi-select overlay

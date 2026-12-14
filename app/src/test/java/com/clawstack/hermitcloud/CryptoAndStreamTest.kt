@@ -11,12 +11,9 @@ class CryptoAndStreamTest {
     @Test
     fun clawKeyGenerationAndIdentityJsonParsingHoldInvariants() {
         val huKey = ClawCrypto.generateClawKey()
-        val lbKey = ClawCrypto.generateLobsterKey()
         assertEquals(67, huKey.length)
-        assertEquals(67, lbKey.length)
         assertTrue(ClawCrypto.isValidClawKey(huKey))
-        assertTrue(ClawCrypto.isValidLobsterKey(lbKey))
-        assertFalse(ClawCrypto.isValidClawKey(lbKey))
+        assertFalse(ClawCrypto.isValidClawKey("lb-${"A".repeat(64)}"))
 
         val uuid = ClawCrypto.generateUuid()
         val jsonText = ClawCrypto.serializeIdentityJson(

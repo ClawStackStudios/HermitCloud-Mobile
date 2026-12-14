@@ -153,7 +153,9 @@ class HermitCloudApiClient(
 
     suspend fun getMe(): MeResponseDto {
         val res = clientFor().get("api/auth/me") { attachBearer() }
-        return unwrapEnvelope(res)
+        val me: MeResponseDto = unwrapEnvelope(res)
+        deviceVault.saveDisplayName(me.displayName)
+        return me
     }
 
     suspend fun updateProfile(
@@ -172,7 +174,9 @@ class HermitCloudApiClient(
                 )
             )
         }
-        return unwrapEnvelope(res)
+        val updated: ProfileUpdateResponseDto = unwrapEnvelope(res)
+        deviceVault.saveDisplayName(updated.displayName)
+        return updated
     }
 
     suspend fun logout() {
@@ -382,27 +386,37 @@ class HermitCloudApiClient(
         unwrapEnvelope<Map<String, Boolean>>(res)
     }
 
-    suspend fun listLobsterKeys(): List<LobsterKeyDto> {
-        val res = clientFor().get("api/agent-keys") { attachBearer() }
-        return unwrapEnvelope(res)
-    }
-
-    suspend fun mintLobsterKey(payload: MintLobsterKeyRequestDto): LobsterKeyDto {
-        val res = clientFor().post("api/agent-keys") {
+    suspend fun listNotifications(limit: Int = 50, unreadOnly: Boolean = false): NotificationsListResponseDto {
+        val res = clientFor().get("api/notifications") {
             attachBearer()
-            contentType(ContentType.Application.Json)
-            setBody(payload)
+            parameter("limit", limit)
+            parameter("unreadOnly", unreadOnly)
         }
         return unwrapEnvelope(res)
     }
 
-    suspend fun revokeLobsterKey(id: String) {
-        val res = clientFor().patch("api/agent-keys/$id/revoke") { attachBearer() }
-        unwrapEnvelope<Map<String, Boolean>>(res)
+    suspend fun getUnreadNotificationCount(): Int {
+        val res = clientFor().get("api/notifications/unread-count") { attachBearer() }
+        return unwrapEnvelope<UnreadCountResponseDto>(res).unreadCount
     }
 
-    suspend fun deleteLobsterKey(id: String) {
-        val res = clientFor().delete("api/agent-keys/$id") { attachBearer() }
-        unwrapEnvelope<Map<String, Boolean>>(res)
+    suspend fun markNotificationRead(id: String): MarkReadResponseDto {
+        val res = clientFor().post("api/notifications/$id/read") { attachBearer() }
+        return unwrapEnvelope(res)
+    }
+
+    suspend fun markAllNotificationsRead(): Int {
+        val res = clientFor().post("api/notifications/read-all") { attachBearer() }
+        return unwrapEnvelope<MarkAllReadResponseDto>(res).markedCount
+    }
+
+    suspend fun deleteNotification(id: String) {
+        val res = clientFor().delete("api/notifications/$id") { attachBearer() }
+        unwrapEnvelope<DeleteNotificationResponseDto>(res)
+    }
+
+    suspend fun clearAllNotifications() {
+        val res = clientFor().delete("api/notifications") { attachBearer() }
+        unwrapEnvelope<ClearNotificationsResponseDto>(res)
     }
 }

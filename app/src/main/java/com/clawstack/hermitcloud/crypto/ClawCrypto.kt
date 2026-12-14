@@ -21,7 +21,6 @@ data class IdentityFilePayload(
 object ClawCrypto {
     private const val BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
     val CLAW_KEY_RE = Regex("^hu-[0-9A-Za-z]{64}$")
-    val LOBSTER_KEY_RE = Regex("^lb-[0-9A-Za-z]{64}$")
     val INVITE_TOKEN_RE = Regex("^inv_[0-9a-fA-F]{16,96}$")
 
     private val secureRandom = SecureRandom()
@@ -47,13 +46,9 @@ object ClawCrypto {
 
     fun generateClawKey(): String = "hu-${randomBase62(64)}"
 
-    fun generateLobsterKey(): String = "lb-${randomBase62(64)}"
-
     fun generateUuid(): String = UUID.randomUUID().toString().lowercase()
 
     fun isValidClawKey(raw: String): Boolean = CLAW_KEY_RE.matches(cleanKeyString(raw))
-
-    fun isValidLobsterKey(raw: String): Boolean = LOBSTER_KEY_RE.matches(cleanKeyString(raw))
 
     fun cleanKeyString(raw: String): String {
         var cleaned = raw.removePrefix("\uFEFF").trim()

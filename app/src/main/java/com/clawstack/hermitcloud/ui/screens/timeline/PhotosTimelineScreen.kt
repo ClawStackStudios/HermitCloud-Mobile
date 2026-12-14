@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,16 +36,24 @@ import com.clawstack.hermitcloud.data.repository.SyncStatus
 import com.clawstack.hermitcloud.ui.components.GalleryThumbTile
 import com.clawstack.hermitcloud.ui.components.TrashConfirmDialog
 import com.clawstack.hermitcloud.ui.components.UploadProgressBanner
+import com.clawstack.hermitcloud.ui.components.VaultTopBar
 import com.clawstack.hermitcloud.ui.components.YearFilterChip
+import com.clawstack.hermitcloud.ui.components.computeProfileInitials
 import com.clawstack.hermitcloud.ui.theme.LocalHermitColors
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PhotosTimelineScreen(
     viewModel: TimelineViewModel,
     compactGrid: Boolean,
+    showSearch: Boolean = false,
+    unreadCount: Int = 0,
+    onSelectionModeChange: (Boolean) -> Unit = {},
     onOpenAsset: (String) -> Unit,
-    onRetractClick: () -> Unit
+    onOpenProfile: () -> Unit = {},
+    onOpenNotifications: () -> Unit = {},
+    onConnectServer: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsState()
     val uploadJobs by viewModel.container.mediaUploadManager.jobs.collectAsState()
@@ -57,9 +66,15 @@ fun PhotosTimelineScreen(
         viewModel.container.deviceVault.getUnlockedShellKey()
     }
 
-    var showSearch by remember { mutableStateOf(false) }
     var showAlbumPicker by remember { mutableStateOf(false) }
     var showTrashConfirm by remember { mutableStateOf(false) }
+    var showConnectDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showSearch) {
+        if (!showSearch && state.searchQuery.isNotEmpty()) {
+            viewModel.updateSearchQuery("")
+        }
+    }
 
     val safePickerLimit = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -127,26 +142,13 @@ fun PhotosTimelineScreen(
     val selectionMode = state.selectedIds.isNotEmpty()
     val columns = if (compactGrid) 4 else 3
 
+    LaunchedEffect(selectionMode) {
+        onSelectionModeChange(selectionMode)
+    }
+
     Scaffold(
         containerColor = colors.bgBase,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        floatingActionButton = {
-            if (state.hasActiveSession) {
-                FloatingActionButton(
-                    onClick = {
-                        viewModel.container.vaultLockManager.suppressNextBackgroundLockOnce()
-                        photoPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
-                        )
-                    },
-                    containerColor = colors.primaryAccent,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = "Encrypt & Upload Media")
-                }
-            }
-        }
+        contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -209,46 +211,37 @@ fun PhotosTimelineScreen(
                     }
                 }
             } else {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(colors.bgSurface)
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "HermitCloud",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.textMain
-                        )
-                        val subtitle = when {
-                            !state.hasActiveSession -> "${allItems.size} on-device items · Local-First Mode"
-                            state.onThisDayCount > 0 -> "${allItems.size} items · ${state.onThisDayCount} On This Day"
-                            else -> "${allItems.size} unified memories"
-                        }
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.textSecondary
-                        )
-                    }
-                    IconButton(onClick = { showSearch = !showSearch }) {
-                        Icon(Icons.Default.Search, contentDescription = "Search metadata", tint = colors.textSecondary)
-                    }
-                    IconButton(onClick = viewModel::refreshVault) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Refresh gallery", tint = colors.textSecondary)
-                    }
-                    if (state.hasActiveSession) {
-                        IconButton(onClick = onRetractClick) {
-                            Icon(Icons.Default.Lock, contentDescription = "Lock Shell", tint = colors.primaryAccent)
-                        }
-                    }
+                val initials = if (state.hasActiveSession) {
+                    computeProfileInitials(
+                        displayName = viewModel.container.deviceVault.getDisplayName(),
+                        username = viewModel.container.deviceVault.getUsername()
+                    )
+                } else null
+                val subtitle = when {
+                    !state.hasActiveSession -> "${allItems.size} on-device items · Local-First Mode"
+                    state.onThisDayCount > 0 -> "${allItems.size} items · ${state.onThisDayCount} On This Day"
+                    else -> "${allItems.size} unified memories"
                 }
+                VaultTopBar(
+                    title = "HermitCloud",
+                    subtitle = subtitle,
+                    initials = initials,
+                    unreadCount = unreadCount,
+                    onAddClick = {
+                        if (state.hasActiveSession) {
+                            viewModel.container.vaultLockManager.suppressNextBackgroundLockOnce()
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                            )
+                        } else {
+                            showConnectDialog = true
+                        }
+                    },
+                    addContentDescription = if (state.hasActiveSession) "Encrypt & Upload Media" else "Connect HermitCloud Vault",
+                    onBellClick = onOpenNotifications,
+                    onProfileClick = onOpenProfile
+                )
             }
-
-            HorizontalDivider(thickness = 1.dp, color = colors.borderSubtle)
 
             if (showSearch) {
                 OutlinedTextField(
@@ -351,77 +344,85 @@ fun PhotosTimelineScreen(
                 }
             }
 
-            if (state.dayGroups.isEmpty() && !state.isSyncing) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
-                        Icon(
-                            imageVector = Icons.Default.PhotoLibrary,
-                            contentDescription = null,
-                            tint = colors.textMuted,
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = if (state.hasMediaPermission) "No Photos or Videos Yet" else "Local-First Gallery Ready",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = colors.textMain
-                        )
-                        Text(
-                            text = if (state.hasActiveSession) {
-                                "Allow device media access or tap + to encrypt photos & videos client-side before upload."
-                            } else {
-                                "Allow device media access above to browse locally, or connect a HermitCloud server in Settings."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary
-                        )
-                    }
-                }
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(columns),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    for (group in state.dayGroups) {
-                        item(
-                            key = "hdr_${group.key}",
-                            span = { GridItemSpan(maxLineSpan) }
-                        ) {
+            PullToRefreshBox(
+                isRefreshing = state.isSyncing,
+                onRefresh = viewModel::refreshVault,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                if (state.dayGroups.isEmpty() && !state.isSyncing) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
+                            Icon(
+                                imageVector = Icons.Default.PhotoLibrary,
+                                contentDescription = null,
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(48.dp)
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
                             Text(
-                                text = group.label,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.textSecondary,
-                                modifier = Modifier.padding(top = 10.dp, bottom = 4.dp, start = 2.dp)
+                                text = if (state.hasMediaPermission) "No Photos or Videos Yet" else "Local-First Gallery Ready",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.textMain
+                            )
+                            Text(
+                                text = if (state.hasActiveSession) {
+                                    "Allow device media access or tap + to encrypt photos & videos client-side before upload."
+                                } else {
+                                    "Allow device media access above to browse locally, or connect a HermitCloud server in Settings."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary
                             )
                         }
-                        items(
-                            items = group.items,
-                            key = { it.id }
-                        ) { item ->
-                            val isSelected = state.selectedIds.contains(item.id)
-                            GalleryThumbTile(
-                                item = item,
-                                localThumbnailLoader = viewModel.container.localThumbnailLoader,
-                                remoteThumbnailCache = viewModel.container.thumbnailCache,
-                                shellKey = shellKey,
-                                isSelected = isSelected,
-                                selectionMode = selectionMode,
-                                onClick = {
-                                    if (selectionMode) {
-                                        viewModel.toggleSelect(item.id)
-                                    } else {
-                                        onOpenAsset(item.id)
-                                    }
-                                },
-                                onLongClick = { viewModel.toggleSelect(item.id) }
-                            )
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(columns),
+                        contentPadding = PaddingValues(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 96.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        for (group in state.dayGroups) {
+                            item(
+                                key = "hdr_${group.key}",
+                                span = { GridItemSpan(maxLineSpan) }
+                            ) {
+                                Text(
+                                    text = group.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.textSecondary,
+                                    modifier = Modifier.padding(top = 10.dp, bottom = 4.dp, start = 2.dp)
+                                )
+                            }
+                            items(
+                                items = group.items,
+                                key = { it.id }
+                            ) { item ->
+                                val isSelected = state.selectedIds.contains(item.id)
+                                GalleryThumbTile(
+                                    item = item,
+                                    localThumbnailLoader = viewModel.container.localThumbnailLoader,
+                                    remoteThumbnailCache = viewModel.container.thumbnailCache,
+                                    shellKey = shellKey,
+                                    isSelected = isSelected,
+                                    selectionMode = selectionMode,
+                                    onClick = {
+                                        if (selectionMode) {
+                                            viewModel.toggleSelect(item.id)
+                                        } else {
+                                            onOpenAsset(item.id)
+                                        }
+                                    },
+                                    onLongClick = { viewModel.toggleSelect(item.id) }
+                                )
+                            }
                         }
                     }
                 }
@@ -430,31 +431,13 @@ fun PhotosTimelineScreen(
     }
 
     if (showAlbumPicker) {
-        AlertDialog(
-            onDismissRequest = { showAlbumPicker = false },
-            title = { Text("Add to Virtual Album") },
-            text = {
-                if (state.albums.isEmpty()) {
-                    Text("No albums yet — create an album in the Albums tab first.")
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (album in state.albums) {
-                            TextButton(
-                                onClick = {
-                                    viewModel.addSelectedToAlbum(album.id, allItems)
-                                    showAlbumPicker = false
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("${album.title} (${album.assetCount})")
-                            }
-                        }
-                    }
-                }
+        TimelineAlbumPickerDialog(
+            albums = state.albums,
+            onSelectAlbum = { albumId ->
+                viewModel.addSelectedToAlbum(albumId, allItems)
+                showAlbumPicker = false
             },
-            confirmButton = {
-                TextButton(onClick = { showAlbumPicker = false }) { Text("Close") }
-            }
+            onDismiss = { showAlbumPicker = false }
         )
     }
 
@@ -483,6 +466,16 @@ fun PhotosTimelineScreen(
                     }
                 }
             }
+        )
+    }
+
+    if (showConnectDialog) {
+        ConnectVaultPromptDialog(
+            onConnectServer = {
+                showConnectDialog = false
+                onConnectServer()
+            },
+            onDismiss = { showConnectDialog = false }
         )
     }
 }

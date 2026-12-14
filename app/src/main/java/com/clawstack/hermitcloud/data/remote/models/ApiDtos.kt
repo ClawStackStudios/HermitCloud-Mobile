@@ -62,20 +62,11 @@ data class SessionUserDto(
 )
 
 @Serializable
-data class KeyPermissionsDto(
-    val canRead: Boolean = true,
-    val canWrite: Boolean = true,
-    val canEdit: Boolean = true,
-    val canDelete: Boolean = true
-)
-
-@Serializable
 data class TokenExchangeResponseDto(
     val token: String,
     val expiresAt: String = "",
     val actorType: String = "human",
-    val user: SessionUserDto,
-    val permissions: KeyPermissionsDto = KeyPermissionsDto()
+    val user: SessionUserDto
 )
 
 @Serializable
@@ -353,23 +344,35 @@ data class ShareRecordDto(
 data class SharesListDto(val shares: List<ShareRecordDto> = emptyList())
 
 @Serializable
-data class LobsterKeyDto(
+data class NotificationDto(
     val id: String,
-    val name: String,
-    val keyFingerprint: String = "",
-    val permissions: KeyPermissionsDto = KeyPermissionsDto(),
-    val rateLimitPerMin: Int = 120,
-    val lastUsedAt: String? = null,
-    val expiresAt: String? = null,
-    val revokedAt: String? = null,
-    val createdAt: String = "",
-    val plaintextKey: String? = null
+    val kind: String,
+    val category: String,
+    val title: String,
+    val message: String,
+    val targetType: String? = null,
+    val targetId: String? = null,
+    val readAt: String? = null,
+    val createdAt: String
 )
 
 @Serializable
-data class MintLobsterKeyRequestDto(
-    val name: String,
-    val permissions: KeyPermissionsDto,
-    val rateLimitPerMin: Int = 120,
-    val expiresInDays: Int? = null
+data class NotificationsListResponseDto(
+    val items: List<NotificationDto> = emptyList(),
+    val unreadCount: Int = 0
 )
+
+@Serializable
+data class UnreadCountResponseDto(val unreadCount: Int = 0)
+
+@Serializable
+data class MarkReadResponseDto(val id: String, val readAt: String)
+
+@Serializable
+data class MarkAllReadResponseDto(val markedCount: Int = 0)
+
+@Serializable
+data class DeleteNotificationResponseDto(val deleted: Boolean = true)
+
+@Serializable
+data class ClearNotificationsResponseDto(val deletedCount: Int = 0)

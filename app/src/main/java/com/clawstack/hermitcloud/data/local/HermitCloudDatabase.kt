@@ -11,11 +11,13 @@ import com.clawstack.hermitcloud.data.local.dao.AlbumDao
 import com.clawstack.hermitcloud.data.local.dao.AssetDao
 import com.clawstack.hermitcloud.data.local.dao.BackedUpMediaDao
 import com.clawstack.hermitcloud.data.local.dao.LocalMediaStateDao
+import com.clawstack.hermitcloud.data.local.dao.NotificationDao
 import com.clawstack.hermitcloud.data.local.dao.UploadQueueDao
 import com.clawstack.hermitcloud.data.local.entities.AlbumEntity
 import com.clawstack.hermitcloud.data.local.entities.AssetEntity
 import com.clawstack.hermitcloud.data.local.entities.BackedUpMediaEntity
 import com.clawstack.hermitcloud.data.local.entities.LocalMediaStateEntity
+import com.clawstack.hermitcloud.data.local.entities.NotificationEntity
 import com.clawstack.hermitcloud.data.local.entities.UploadQueueEntity
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
@@ -29,9 +31,10 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         AlbumEntity::class,
         BackedUpMediaEntity::class,
         LocalMediaStateEntity::class,
-        UploadQueueEntity::class
+        UploadQueueEntity::class,
+        NotificationEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class HermitCloudDatabase : RoomDatabase() {
@@ -40,6 +43,7 @@ abstract class HermitCloudDatabase : RoomDatabase() {
     abstract fun backedUpMediaDao(): BackedUpMediaDao
     abstract fun localMediaStateDao(): LocalMediaStateDao
     abstract fun uploadQueueDao(): UploadQueueDao
+    abstract fun notificationDao(): NotificationDao
 
     companion object {
         const val DB_NAME = "hermitcloud_encrypted.db"
@@ -112,6 +116,30 @@ abstract class HermitCloudDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS cached_notifications (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        owner_uuid TEXT NOT NULL,
+                        kind TEXT NOT NULL,
+                        category TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        message TEXT NOT NULL,
+                        target_type TEXT,
+                        target_id TEXT,
+                        read_at TEXT,
+                        created_at TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_cached_notifications_owner_uuid_created_at ON cached_notifications(owner_uuid, created_at)"
+                )
+            }
+        }
+
         @Volatile
         private var instance: HermitCloudDatabase? = null
 
@@ -133,7 +161,7 @@ abstract class HermitCloudDatabase : RoomDatabase() {
 
         fun getInMemoryDatabase(context: Context): HermitCloudDatabase {
             return Room.inMemoryDatabaseBuilder(context, HermitCloudDatabase::class.java)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .allowMainThreadQueries()
                 .build()
         }
@@ -144,7 +172,7 @@ abstract class HermitCloudDatabase : RoomDatabase() {
                 HermitCloudDatabase::class.java,
                 DB_NAME
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .fallbackToDestructiveMigration(true)
 
             if (!isRobolectric() && passphraseBytes.isNotEmpty()) {
