@@ -2,6 +2,11 @@
 
 All notable changes to **HermitCloud Mobile** are documented in this file.
 
+## [0.0.0.7] — 2026-12-13 (Build 7)
+
+### Changed
+- **Human-Only Auth Wire Parity (`#36`)**: Removed residual `actorType` fields from `TokenExchangeResponseDto` and `MeResponseDto` in `ApiDtos.kt` to match `HermitCloud#5`'s human-only `/api/auth/token` and `/api/auth/me` JSON payloads, with unit test coverage verifying human-only DTO deserialization and `lb-` / `api-` key rejection.
+
 ## [0.0.0.6] — 2026-12-13 (Build 6)
 
 ### Added

@@ -36,3 +36,7 @@
 - [x] Right-side slide-in `ProfileSlideDrawer` & retire `SettingsHubScreen` ([#25](https://github.com/ClawStackStudios/HermitCloud-Mobile/issues/25))
 - [x] In-window `NotificationsModal`, Room `v4` (`cached_notifications`), and `404`-tolerant `/api/notifications` sync ([#26](https://github.com/ClawStackStudios/HermitCloud-Mobile/issues/26))
 - [x] Living-doc parity & upgraded `audit_docs_drift.py` banned-term gate ([#27](https://github.com/ClawStackStudios/HermitCloud-Mobile/issues/27))
+
+## Milestone 6 — `v0.0.0.7 (Build 7)` Human-Only Auth Wire-Contract Parity (Shipped)
+
+- [x] Finalize human-only auth wire parity (`actorType` removal from `TokenExchangeResponseDto` & `MeResponseDto`, human-only DTO & non-`hu-` rejection tests) ([#36](https://github.com/ClawStackStudios/HermitCloud-Mobile/issues/36))

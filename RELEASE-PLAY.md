@@ -1,7 +1,6 @@
 <en-US>
-HermitCloud Mobile v0.0.0.6 (Build 6) — Reef Modernist Navigation & Notifications:
-- Floating frosted bottom navigation capsule with detached Search pill and unified VaultTopBar.
-- Right-edge Profile slide-out drawer with cached account initials, Auto-Backup, Trash Bin, and Lock Shell.
-- In-app Notifications modal with Room v4 encrypted persistence and unread badge.
-- TrashBadgePill countdowns, Explore Recent Trash row, and server-parity cleanup.
+HermitCloud Mobile v0.0.0.7 (Build 7) — Human-Only Auth Wire Parity:
+- Finalized 1:1 wire-contract parity with HermitCloud server human-only authentication.
+- Removed residual actorType fields from /api/auth/token and /api/auth/me response models.
+- Verified strict hu- ClawKey validation and human-only session deserialization.
 </en-US>

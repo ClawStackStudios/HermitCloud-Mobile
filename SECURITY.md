@@ -4,7 +4,8 @@
 
 | Version | Build | Supported |
 |---|---|---|
-| `0.0.0.6` | `6` | ✅ Active |
+| `0.0.0.7` | `7` | ✅ Active |
+| `0.0.0.6` | `6` | ❌ Superseded |
 | `0.0.0.5` | `5` | ❌ Superseded |
 | `0.0.0.4` | `4` | ⚠️ Superseded (upgrade recommended) |
 | `0.0.0.3` | `3` | ⚠️ Superseded (upgrade recommended) |
