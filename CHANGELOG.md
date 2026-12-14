@@ -2,6 +2,16 @@
 
 All notable changes to **HermitCloud Mobile** are documented in this file.
 
+## [0.0.0.6] — 2026-12-13 (Build 6)
+
+### Added
+- **Floating Bottom Navigation & Reef Modernist Top Bar (`#22`, `#24`)**: Frosted floating navigation capsule (`Photos`, `Explore`, `Library`) with detached Search pill and `VaultTopBar` featuring brand mark, account `ProfileAvatar` (cached display-name initials), and `Notifications` bell with unread badge, plus `PullToRefreshBox` across primary tabs.
+- **Profile Slide-Out Drawer & Notifications Center (`#25`, `#26`)**: Right-edge `ProfileSlideDrawer` consolidating Server & Auto-Backup settings, Trash Bin shortcut, Lock Shell, and Claw Out; Room `v4` (`MIGRATION_3_4`, `notifications` table) + `404`-tolerant `/api/notifications` sync + in-window `NotificationsModal` with `BackHandler` and zero-knowledge wipe on Lock/Claw Out.
+
+### Changed
+- **Trash Pill & Favorite Heart Parity (`#21`)**: Replaced corner trash text with `TrashBadgePill` (`🗑️ 59d`), moved Favorite heart to `TopStart` on `DecryptedThumbTile`, and added the **Recent Trash** preview row in `ExploreScreen`.
+- **Server-Parity & Zero-ML Cleanup (`#23`, `#27`)**: Retired client-side `lb-` LobsterKey UI/RPC/helpers (`SettingsLobsterKeysScreen`), updated architecture/security/design docs, and enforced banned-term & drift checks in `scripts/audit_docs_drift.py`.
+
 ## [0.0.0.5] — 2026-12-05 (Build 5)
 
 ### Added

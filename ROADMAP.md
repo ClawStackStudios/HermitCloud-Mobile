@@ -27,7 +27,7 @@
 
 - [x] Zero-login boot directly into Local-First Gallery, Settings Gateway entry, and Local+Synced PIN/Biometric lock ([#11](https://github.com/ClawStackStudios/HermitCloud-Mobile/issues/11))
 
-## Milestone 5 — `v0.0.0.6` Agent-Free Floating Shell & Self-Hosted Notifications (Active)
+## Milestone 5 — `v0.0.0.6 (Build 6)` Agent-Free Floating Shell & Self-Hosted Notifications (Shipped)
 
 - [x] `CloudDone` / `CloudOff` sync badges on `TrashBinScreen` & `ExploreScreen` Trash tiles ([#21](https://github.com/ClawStackStudios/HermitCloud-Mobile/issues/21))
 - [x] Remove legacy agent key UI, API endpoints, DTOs & crypto helpers ([#23](https://github.com/ClawStackStudios/HermitCloud-Mobile/issues/23))
@@ -35,4 +35,4 @@
 - [x] Shared `VaultTopBar` (`+` Add, Bell, offline-cached Profile Initials) & Material 3 `PullToRefreshBox` ([#24](https://github.com/ClawStackStudios/HermitCloud-Mobile/issues/24))
 - [x] Right-side slide-in `ProfileSlideDrawer` & retire `SettingsHubScreen` ([#25](https://github.com/ClawStackStudios/HermitCloud-Mobile/issues/25))
 - [x] In-window `NotificationsModal`, Room `v4` (`cached_notifications`), and `404`-tolerant `/api/notifications` sync ([#26](https://github.com/ClawStackStudios/HermitCloud-Mobile/issues/26))
-- [ ] Living-doc parity & upgraded `audit_docs_drift.py` banned-term gate ([#27](https://github.com/ClawStackStudios/HermitCloud-Mobile/issues/27))
+- [x] Living-doc parity & upgraded `audit_docs_drift.py` banned-term gate ([#27](https://github.com/ClawStackStudios/HermitCloud-Mobile/issues/27))

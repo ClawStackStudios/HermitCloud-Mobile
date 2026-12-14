@@ -1,7 +1,7 @@
 <en-US>
-HermitCloud Mobile v0.0.0.5 (Build 5) — Local-First Gallery & Sync Badges:
-- Zero-login boot: browse device photos & videos immediately; server login moved to Settings.
-- Lower-left cloud sync badges on every tile (slash cloud for local-only, check cloud for backed-up) and top-left Favorite hearts.
-- Device Folders browser with multi-select Upload Selected and hybrid offline/encrypted Lightbox.
-- Unified 60-day Cloud / 30-day Local OS Trash with optional device delete.
+HermitCloud Mobile v0.0.0.6 (Build 6) — Reef Modernist Navigation & Notifications:
+- Floating frosted bottom navigation capsule with detached Search pill and unified VaultTopBar.
+- Right-edge Profile slide-out drawer with cached account initials, Auto-Backup, Trash Bin, and Lock Shell.
+- In-app Notifications modal with Room v4 encrypted persistence and unread badge.
+- TrashBadgePill countdowns, Explore Recent Trash row, and server-parity cleanup.
 </en-US>
