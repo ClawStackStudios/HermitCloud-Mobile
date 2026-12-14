@@ -132,6 +132,39 @@ def audit_relative_links():
     return True
 
 
+def audit_banned_doc_terms():
+    living_docs = [
+        "AGENTS.md",
+        "README.md",
+        "ARCHITECTURE.md",
+        "DESIGN.md",
+        "SECURITY.md",
+        "ROADMAP.md",
+        "CONTRIBUTING.md",
+    ]
+    banned_patterns = [
+        (r"\blb-", "lb-"),
+        (r"\blobsterkey", "LobsterKey"),
+        (r"/api/agent-keys", "/api/agent-keys"),
+    ]
+    violations = []
+    for name in living_docs:
+        doc_path = ROOT / name
+        if not doc_path.exists():
+            continue
+        for idx, line in enumerate(doc_path.read_text(encoding="utf-8").splitlines(), start=1):
+            lowered = line.lower()
+            for pattern, label in banned_patterns:
+                if re.search(pattern, lowered):
+                    violations.append(f"{name}:{idx} contains banned stale term '{label}'")
+    if violations:
+        for v in violations:
+            print(f"[!] {v}")
+        sys.exit("[-] Living documentation contains decommissioned LobsterKey / agent-key references.")
+    print("[+] Living documentation verified clean of decommissioned lb- / LobsterKey / agent-keys terms.")
+    return True
+
+
 def main():
     print("[*] Running HermitCloud-Mobile Deterministic Documentation & Invariant Audit...")
     vcode, vname = check_build_gradle()
@@ -144,6 +177,7 @@ def main():
     success &= audit_changelog(vname, vcode)
     success &= audit_security(vname, vcode)
     success &= audit_relative_links()
+    success &= audit_banned_doc_terms()
 
     if not success:
         sys.exit(1)
