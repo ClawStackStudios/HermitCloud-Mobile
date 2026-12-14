@@ -385,4 +385,38 @@ class HermitCloudApiClient(
         val res = clientFor().delete("api/shares/$shareId") { attachBearer() }
         unwrapEnvelope<Map<String, Boolean>>(res)
     }
+
+    suspend fun listNotifications(limit: Int = 50, unreadOnly: Boolean = false): NotificationsListResponseDto {
+        val res = clientFor().get("api/notifications") {
+            attachBearer()
+            parameter("limit", limit)
+            parameter("unreadOnly", unreadOnly)
+        }
+        return unwrapEnvelope(res)
+    }
+
+    suspend fun getUnreadNotificationCount(): Int {
+        val res = clientFor().get("api/notifications/unread-count") { attachBearer() }
+        return unwrapEnvelope<UnreadCountResponseDto>(res).unreadCount
+    }
+
+    suspend fun markNotificationRead(id: String): MarkReadResponseDto {
+        val res = clientFor().post("api/notifications/$id/read") { attachBearer() }
+        return unwrapEnvelope(res)
+    }
+
+    suspend fun markAllNotificationsRead(): Int {
+        val res = clientFor().post("api/notifications/read-all") { attachBearer() }
+        return unwrapEnvelope<MarkAllReadResponseDto>(res).markedCount
+    }
+
+    suspend fun deleteNotification(id: String) {
+        val res = clientFor().delete("api/notifications/$id") { attachBearer() }
+        unwrapEnvelope<DeleteNotificationResponseDto>(res)
+    }
+
+    suspend fun clearAllNotifications() {
+        val res = clientFor().delete("api/notifications") { attachBearer() }
+        unwrapEnvelope<ClearNotificationsResponseDto>(res)
+    }
 }

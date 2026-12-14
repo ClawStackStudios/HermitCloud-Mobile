@@ -30,8 +30,10 @@ fun HermitCloudNavHost(
     appSettings: AppSettings,
     startDestination: String,
     searchVisible: Boolean = false,
+    unreadCount: Int = 0,
     onSelectionModeChange: (Boolean) -> Unit = {},
     onOpenProfile: () -> Unit = {},
+    onOpenNotifications: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     fun stayLocalAfterDisconnect() {
@@ -71,12 +73,13 @@ fun HermitCloudNavHost(
                 viewModel = vm,
                 compactGrid = appSettings.compactGrid,
                 showSearch = searchVisible,
+                unreadCount = unreadCount,
                 onSelectionModeChange = onSelectionModeChange,
                 onOpenAsset = { assetId ->
                     navController.navigate(Screen.Lightbox.createRoute(assetId))
                 },
                 onOpenProfile = onOpenProfile,
-                onOpenNotifications = {},
+                onOpenNotifications = onOpenNotifications,
                 onConnectServer = { navController.navigate(Screen.Gateway.route) }
             )
         }
@@ -86,11 +89,12 @@ fun HermitCloudNavHost(
                 container = container,
                 compactGrid = appSettings.compactGrid,
                 showSearch = searchVisible,
+                unreadCount = unreadCount,
                 onOpenAsset = { assetId ->
                     navController.navigate(Screen.Lightbox.createRoute(assetId))
                 },
                 onOpenProfile = onOpenProfile,
-                onOpenNotifications = {}
+                onOpenNotifications = onOpenNotifications
             )
         }
 
@@ -98,6 +102,7 @@ fun HermitCloudNavHost(
             AlbumsScreen(
                 container = container,
                 showSearch = searchVisible,
+                unreadCount = unreadCount,
                 onOpenAlbum = { albumId ->
                     navController.navigate(Screen.AlbumDetail.createRoute(albumId))
                 },
@@ -108,7 +113,7 @@ fun HermitCloudNavHost(
                     navController.navigate(Screen.TrashBin.route)
                 },
                 onOpenProfile = onOpenProfile,
-                onOpenNotifications = {}
+                onOpenNotifications = onOpenNotifications
             )
         }
 

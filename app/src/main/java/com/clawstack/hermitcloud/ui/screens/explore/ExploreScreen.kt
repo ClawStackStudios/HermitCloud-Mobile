@@ -47,6 +47,7 @@ fun ExploreScreen(
     container: AppContainer,
     compactGrid: Boolean,
     showSearch: Boolean = false,
+    unreadCount: Int = 0,
     onOpenAsset: (String) -> Unit,
     onOpenProfile: () -> Unit = {},
     onOpenNotifications: () -> Unit = {}
@@ -125,7 +126,7 @@ fun ExploreScreen(
             title = "Explore Vault",
             subtitle = "Deterministic EXIF facets, #tags & quarantine — Zero ML",
             initials = initials,
-            unreadCount = 0,
+            unreadCount = unreadCount,
             onBellClick = onOpenNotifications,
             onProfileClick = onOpenProfile
         )
@@ -259,6 +260,7 @@ fun ExploreScreen(
                         runCatching { container.vaultRepository.syncVault() }
                         runCatching { facets = container.apiClient.getFacets() }
                         runCatching { container.apiClient.getMe() }
+                        runCatching { container.notificationRepository.syncNotifications() }
                     }
                     isRefreshing = false
                 }
