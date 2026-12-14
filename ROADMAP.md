@@ -17,6 +17,22 @@
 - [x] Paginated `GET /api/assets` sync & direct Room asset upsert on upload completion ([#7](https://github.com/ClawStackStudios/HermitCloud-Mobile/issues/7))
 - [x] Server-side upload chunk rate-limit bucket, disk-persisted resumable staging, and Web streaming HMAC ([`HermitCloud#1`](https://github.com/ClawStackStudios/HermitCloud/issues/1))
 
-## Milestone 3 — `v0.0.0.3` (Open / Reserved for Next Iteration)
+## Milestone 3 — `v0.0.0.3` & `v0.0.0.4` Local-First Gallery, Swipe Lightbox & Dedicated Trash Bin (Shipped)
 
-- *(Milestone left empty for next iteration)*
+- [x] Fullscreen `HorizontalPager` swipe in `LightboxScreen` ([#8](https://github.com/ClawStackStudios/HermitCloud-Mobile/issues/8)) & `Lock Shell` copy ([#9](https://github.com/ClawStackStudios/HermitCloud-Mobile/issues/9))
+- [x] Local-First Gallery (`LocalMediaRepository`, `GalleryThumbTile` `CloudOff`/`CloudDone` badges, `Migration(2, 3)` `local_media_state`) ([#12](https://github.com/ClawStackStudios/HermitCloud-Mobile/issues/12), [#13](https://github.com/ClawStackStudios/HermitCloud-Mobile/issues/13))
+- [x] Device Folders + Multi-Select `Upload Selected (N)` & Unified 60d Cloud / 30d Local `TrashBinScreen` ([#14](https://github.com/ClawStackStudios/HermitCloud-Mobile/issues/14), [#15](https://github.com/ClawStackStudios/HermitCloud-Mobile/issues/15))
+
+## Milestone 4 — `v0.0.0.5 (Build 5)` Zero-Login Boot & Local+Synced PIN Lock (Shipped)
+
+- [x] Zero-login boot directly into Local-First Gallery, Settings Gateway entry, and Local+Synced PIN/Biometric lock ([#11](https://github.com/ClawStackStudios/HermitCloud-Mobile/issues/11))
+
+## Milestone 5 — `v0.0.0.6` Agent-Free Floating Shell & Self-Hosted Notifications (Active)
+
+- [x] `CloudDone` / `CloudOff` sync badges on `TrashBinScreen` & `ExploreScreen` Trash tiles ([#21](https://github.com/ClawStackStudios/HermitCloud-Mobile/issues/21))
+- [x] Remove legacy agent key UI, API endpoints, DTOs & crypto helpers ([#23](https://github.com/ClawStackStudios/HermitCloud-Mobile/issues/23))
+- [x] 3-tab floating FAB pill + detached right-side Search FAB ([#22](https://github.com/ClawStackStudios/HermitCloud-Mobile/issues/22))
+- [x] Shared `VaultTopBar` (`+` Add, Bell, offline-cached Profile Initials) & Material 3 `PullToRefreshBox` ([#24](https://github.com/ClawStackStudios/HermitCloud-Mobile/issues/24))
+- [x] Right-side slide-in `ProfileSlideDrawer` & retire `SettingsHubScreen` ([#25](https://github.com/ClawStackStudios/HermitCloud-Mobile/issues/25))
+- [x] In-window `NotificationsModal`, Room `v4` (`cached_notifications`), and `404`-tolerant `/api/notifications` sync ([#26](https://github.com/ClawStackStudios/HermitCloud-Mobile/issues/26))
+- [ ] Living-doc parity & upgraded `audit_docs_drift.py` banned-term gate ([#27](https://github.com/ClawStackStudios/HermitCloud-Mobile/issues/27))
