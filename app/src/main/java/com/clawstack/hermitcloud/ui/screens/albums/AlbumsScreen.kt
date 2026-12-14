@@ -46,6 +46,7 @@ private enum class AlbumsTab {
 fun AlbumsScreen(
     container: AppContainer,
     showSearch: Boolean = false,
+    unreadCount: Int = 0,
     onOpenAlbum: (String) -> Unit,
     onOpenDeviceFolder: (String) -> Unit,
     onOpenTrash: () -> Unit,
@@ -107,7 +108,7 @@ fun AlbumsScreen(
                 title = "Library & Folders",
                 subtitle = "Device folders, virtual cloud albums, Trash Bin & #fragment shares",
                 initials = initials,
-                unreadCount = 0,
+                unreadCount = unreadCount,
                 onAddClick = if (hasActiveSession) ({ showCreateDialog = true }) else null,
                 addContentDescription = "Create Virtual Album",
                 onBellClick = onOpenNotifications,
@@ -216,6 +217,7 @@ fun AlbumsScreen(
                         if (hasActiveSession) {
                             runCatching { container.vaultRepository.syncVault() }
                             runCatching { container.apiClient.getMe() }
+                            runCatching { container.notificationRepository.syncNotifications() }
                             if (selectedTab == AlbumsTab.SHARES) reloadShares()
                         }
                         isRefreshing = false

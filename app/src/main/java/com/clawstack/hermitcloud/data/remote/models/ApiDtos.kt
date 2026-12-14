@@ -342,3 +342,37 @@ data class ShareRecordDto(
 
 @Serializable
 data class SharesListDto(val shares: List<ShareRecordDto> = emptyList())
+
+@Serializable
+data class NotificationDto(
+    val id: String,
+    val kind: String,
+    val category: String,
+    val title: String,
+    val message: String,
+    val targetType: String? = null,
+    val targetId: String? = null,
+    val readAt: String? = null,
+    val createdAt: String
+)
+
+@Serializable
+data class NotificationsListResponseDto(
+    val items: List<NotificationDto> = emptyList(),
+    val unreadCount: Int = 0
+)
+
+@Serializable
+data class UnreadCountResponseDto(val unreadCount: Int = 0)
+
+@Serializable
+data class MarkReadResponseDto(val id: String, val readAt: String)
+
+@Serializable
+data class MarkAllReadResponseDto(val markedCount: Int = 0)
+
+@Serializable
+data class DeleteNotificationResponseDto(val deleted: Boolean = true)
+
+@Serializable
+data class ClearNotificationsResponseDto(val deletedCount: Int = 0)

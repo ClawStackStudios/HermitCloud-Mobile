@@ -155,6 +155,7 @@ class TimelineViewModel(
                 onThisDayCountFlow.value = mem.assets.size
             }
             runCatching { container.apiClient.getMe() }
+            runCatching { container.notificationRepository.syncNotifications() }
             isSyncingFlow.value = false
         }
     }

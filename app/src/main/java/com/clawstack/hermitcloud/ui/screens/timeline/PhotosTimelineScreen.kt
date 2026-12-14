@@ -48,6 +48,7 @@ fun PhotosTimelineScreen(
     viewModel: TimelineViewModel,
     compactGrid: Boolean,
     showSearch: Boolean = false,
+    unreadCount: Int = 0,
     onSelectionModeChange: (Boolean) -> Unit = {},
     onOpenAsset: (String) -> Unit,
     onOpenProfile: () -> Unit = {},
@@ -225,7 +226,7 @@ fun PhotosTimelineScreen(
                     title = "HermitCloud",
                     subtitle = subtitle,
                     initials = initials,
-                    unreadCount = 0,
+                    unreadCount = unreadCount,
                     onAddClick = {
                         if (state.hasActiveSession) {
                             viewModel.container.vaultLockManager.suppressNextBackgroundLockOnce()

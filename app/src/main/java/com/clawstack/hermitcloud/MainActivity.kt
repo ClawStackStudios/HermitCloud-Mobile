@@ -26,6 +26,7 @@ import com.clawstack.hermitcloud.data.local.AppSettings
 import com.clawstack.hermitcloud.data.local.ThemeMode
 import com.clawstack.hermitcloud.ui.components.FloatingBottomNavRow
 import com.clawstack.hermitcloud.ui.components.FloatingNavTab
+import com.clawstack.hermitcloud.ui.components.NotificationsModal
 import com.clawstack.hermitcloud.ui.components.ProfileSlideDrawer
 import com.clawstack.hermitcloud.ui.navigation.HermitCloudNavHost
 import com.clawstack.hermitcloud.ui.navigation.Screen
@@ -53,12 +54,21 @@ class MainActivity : FragmentActivity() {
             val appSettings by container.settingsRepository.settingsFlow.collectAsState(
                 initial = AppSettings()
             )
+            val hasActiveSession by container.hasActiveSession.collectAsState()
             val isLocked by container.vaultLockManager.isLocked.collectAsState()
+            val unreadCount by container.notificationRepository.observeUnreadCount()
+                .collectAsState(initial = 0)
 
             val darkTheme = when (appSettings.themeMode) {
                 ThemeMode.DARK -> true
                 ThemeMode.LIGHT -> false
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
+            }
+
+            LaunchedEffect(hasActiveSession, isLocked) {
+                if (hasActiveSession && !isLocked) {
+                    container.notificationRepository.syncNotifications()
+                }
             }
 
             LaunchedEffect(appSettings.retractTimeoutMs) {
@@ -90,15 +100,20 @@ class MainActivity : FragmentActivity() {
                 var isSelectionMode by remember { mutableStateOf(false) }
                 var searchVisible by remember { mutableStateOf(false) }
                 var showProfileDrawer by remember { mutableStateOf(false) }
+                var showNotificationsModal by remember { mutableStateOf(false) }
 
                 LaunchedEffect(currentRoute) {
                     isSelectionMode = false
                     searchVisible = false
                     showProfileDrawer = false
+                    showNotificationsModal = false
                 }
 
                 LaunchedEffect(isLocked) {
-                    if (isLocked) showProfileDrawer = false
+                    if (isLocked) {
+                        showProfileDrawer = false
+                        showNotificationsModal = false
+                    }
                 }
 
                 val tabs = listOf(
@@ -121,8 +136,10 @@ class MainActivity : FragmentActivity() {
                             appSettings = appSettings,
                             startDestination = Screen.Timeline.route,
                             searchVisible = searchVisible,
+                            unreadCount = unreadCount,
                             onSelectionModeChange = { isSelectionMode = it },
                             onOpenProfile = { showProfileDrawer = true },
+                            onOpenNotifications = { showNotificationsModal = true },
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(innerPadding)
@@ -157,6 +174,20 @@ class MainActivity : FragmentActivity() {
                             onNavigateSecurity = { navController.navigate(Screen.SettingsSecurity.route) },
                             onNavigateServerBackup = { navController.navigate(Screen.SettingsServerBackup.route) },
                             onNavigateTrash = { navController.navigate(Screen.TrashBin.route) }
+                        )
+
+                        NotificationsModal(
+                            visible = showNotificationsModal && !isLocked,
+                            container = container,
+                            onDismiss = { showNotificationsModal = false },
+                            onNavigateTarget = { targetType ->
+                                when (targetType) {
+                                    "share" -> navController.navigate(Screen.Albums.route)
+                                    "trash" -> navController.navigate(Screen.TrashBin.route)
+                                    "settings_profile" -> navController.navigate(Screen.SettingsProfile.route)
+                                    "settings_security" -> navController.navigate(Screen.SettingsSecurity.route)
+                                }
+                            }
                         )
 
                         if (isLocked) {
